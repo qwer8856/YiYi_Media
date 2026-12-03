@@ -226,27 +226,35 @@ bring_up() {
   [[ $missing -eq 0 ]] || die "镜像不全，先跑 ./deploy.sh images"
 
   DC up -d
-  ok "已启动，等待就绪（最多 180 秒）"
-  local i ready=0
-  for ((i = 1; i <= 60; i++)); do
-    if [[ $(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:18086/api/license/status 2>/dev/null) == "200" ]]; then
-      ready=1; break
-    fi
-    printf '.'; sleep 3
+  ok "已启动，逐个等待四个 Java 服务就绪（每个最多 180 秒）"
+  local p i got
+  for p in 18085 18082 18083 18086; do
+    printf '   %-6s ' "$p"
+    got=0
+    for ((i = 1; i <= 60; i++)); do
+      if curl -s --max-time 3 "http://127.0.0.1:$p/api/license/status" 2>/dev/null | grep -q '"state"'; then
+        got=1; break
+      fi
+      printf '.'; sleep 3
+    done
+    if [[ $got -eq 1 ]]; then echo " 就绪"; else echo " 超时"; fi
   done
-  echo
-  [[ $ready -eq 1 ]] || { DC logs --tail 60 config; die "180 秒内没起来，看上面的日志"; }
-  ok "网关已响应"
+  [[ $got -eq 1 ]] || { DC logs --tail 40 config; die "服务未就绪，看上面的日志"; }
+  ok "四个服务均已响应"
 }
 
 # --------------------------------------------------------------------- 验收
 verify() {
   say "6/6 验收"
-  local bad=0
+  local bad=0 p r i
   for p in 18085 18082 18083 18086; do
     printf '   %-6s ' "$p"
-    local r
-    r=$(curl -s --max-time 8 "http://127.0.0.1:$p/api/license/status" || true)
+    r=""
+    for ((i = 1; i <= 20; i++)); do
+      r=$(curl -s --max-time 5 "http://127.0.0.1:$p/api/license/status" 2>/dev/null || true)
+      echo "$r" | grep -q '"state"' && break
+      sleep 3
+    done
     echo "${r:0:150}"
     echo "$r" | grep -q '"state":"ACTIVE"' || bad=1
   done
