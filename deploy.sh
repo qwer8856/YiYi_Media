@@ -107,12 +107,27 @@ EOF
 # ------------------------------------------------------------------- 目录/文件
 prepare_files() {
   say "2/6 建目录与前置文件"
+  local L="$BASE/data/license"
   mkdir -p "$BASE"/data/{postgres,redis,logs/{config,user,media,gateway},config/uploads,license/{lease,identity}}
-  chmod 700 "$BASE/data/license/lease" "$BASE/data/license/identity"
 
-  [[ -f "$BASE/data/license/lease/lease.jwt" ]] || cp "$BASE/files/lease.jwt" "$BASE/data/license/lease/lease.jwt"
+  [[ -f "$L/lease/lease.jwt" ]] || cp "$BASE/files/lease.jwt" "$L/lease/lease.jwt"
   [[ -f "$BASE/files/license-public.jwk" ]] || die "缺 files/license-public.jwk"
-  ok "lease.jwt / license-public.jwk 就位"
+
+  # config 镜像以 uid=10001(yiyi) 运行，其余三个服务是 root。
+  # 本脚本以 root 建出来的目录默认归 root，10001 连目录都进不去，
+  # config 就会报 LICENSE_UNACTIVATED「许可证租约文件不存在」。必须交属主。
+  if [[ $EUID -eq 0 ]]; then
+    chown -R 10001:999 "$L" 2>/dev/null || chown -R 10001:10001 "$L"
+    chown 10001:999 "$BASE/files/license-public.jwk" 2>/dev/null || true
+  else
+    warn "非 root 运行：若 config 报「许可证租约文件不存在」，执行 sudo chown -R 10001:999 $L"
+  fi
+  chmod 700 "$L/lease" "$L/identity"
+  chmod 644 "$L/lease/lease.jwt" "$BASE/files/license-public.jwk"
+
+  local own
+  own=$(stat -c '%u:%g %a' "$L/lease" 2>/dev/null || echo '?')
+  ok "lease.jwt / license-public.jwk 就位（lease 目录 $own，期望 10001:*）"
   warn "这两个是占位文件：补丁只看「文件存在」，不验内容"
 }
 
