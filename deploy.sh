@@ -97,20 +97,22 @@ preflight() {
 }
 
 gen_env() {
-  if [[ -f "$BASE/.env" ]]; then
-    ok ".env 已存在，沿用（如需重生成先删掉它）"; return
-  fi
-  say "1/6 生成 .env"
+  say "1/6 准备 .env"
   [[ -n "$SELF_IP" ]] || SELF_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
   [[ -n "$SELF_IP" ]] || die "探测不到本机 IP，用 --self-ip <地址> 指定"
 
-  if [[ -n "$IMPORT_ENV" ]]; then
+  # 三种情况：全新生成 / --import-env 覆盖 / 已有则沿用。
+  # 注意：不管哪种情况，下面的「本机相关项」都会重写——否则把 control 的 .env
+  # 直接 scp 到本机再跑 --role user，角色会停在 control，起错服务。
+  if [[ -f "$BASE/.env" ]]; then
+    local prev
+    prev=$(sed -n 's/^YIYI_DEPLOY_ROLE=//p' "$BASE/.env" | head -1)
+    ok ".env 已存在，沿用密钥（原角色 ${prev:-未知}）"
+    [[ "$prev" == "$ROLE" ]] || warn "角色由 ${prev:-未知} 改为 $ROLE，将重写本机相关项"
+  elif [[ -n "$IMPORT_ENV" ]]; then
     [[ -f "$IMPORT_ENV" ]] || die "找不到 --import-env 指定的文件: $IMPORT_ENV"
     cp "$IMPORT_ENV" "$BASE/.env"
-    warn "已从 $IMPORT_ENV 导入密钥（保证与 control 一致）"
-    # 覆盖本机相关项
-    sed -i "s|^YIYI_DEPLOY_ROLE=.*|YIYI_DEPLOY_ROLE=$ROLE|" "$BASE/.env" 2>/dev/null || true
-    grep -q '^YIYI_DEPLOY_ROLE=' "$BASE/.env" || echo "YIYI_DEPLOY_ROLE=$ROLE" >> "$BASE/.env"
+    ok "已从 $IMPORT_ENV 导入密钥（保证与 control 一致）"
   else
     [[ "$ROLE" == "control" || "$ROLE" == "all" ]] || \
       warn "本机不是 control 却未用 --import-env：密钥将与 control 不一致，服务间鉴权会失败"
@@ -141,6 +143,7 @@ YIYI_IMAGE_TAG=$TAG
 YIYI_IMAGE_PREFIX=yiyi-free
 YIYI_IMAGE_SUFFIX=1203
 EOF
+    ok ".env 已生成"
   fi
 
   # 本机相关项（每次按实际值覆盖）
