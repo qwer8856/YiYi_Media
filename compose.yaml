@@ -1,0 +1,159 @@
+name: yiyi
+
+# ─────────────────────────────────────────────────────────────────────────────
+# YiYi Media 单机版（v1-standalone）—— 自包含部署
+#
+# 三个容器：yiyi-media（聚合 8 个服务）+ postgres + redis
+# 不依赖官方 install.sh / 官方 compose，直接用本仓库的 deploy.sh 起。
+#
+# 镜像：ghcr.io/yiyi-product/yiyi-media-standalone:${YIYI_IMAGE_TAG}
+#       由 deploy.sh 打成 yiyi-free/standalone:1203（替换 4 个 jar）
+# ─────────────────────────────────────────────────────────────────────────────
+
+x-yiyi-license-env: &yiyi-license-env
+  YIYI_LICENSE_LEASE_FILE: /var/run/yiyi-license/lease.jwt
+  YIYI_LICENSE_PUBLIC_JWK_FILE: /etc/yiyi/license-public.jwk
+  YIYI_LICENSE_NATIVE_REQUIRED: "true"
+  YIYI_LICENSE_NATIVE_LIBRARY: /opt/yiyi/lib/libyiyi_license_native.so
+  YIYI_LICENSE_STATE_DIR: /var/lib/yiyi-license
+  YIYI_LICENSE_ACTIVATION_FILE: /var/lib/yiyi-license/activation-code
+
+services:
+  yiyi-media:
+    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/standalone:${YIYI_IMAGE_SUFFIX:-1203}
+    container_name: YiYi-media
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      <<: *yiyi-license-env
+
+      # ── 部署形态 ────────────────────────────────────────────────────
+      YIYI_DEPLOYMENT_MODE: STANDALONE
+      STORAGE_MOUNT_ENABLED: "false"
+      YIYI_EMBEDDED_STORAGE_NODE_ID: ${YIYI_EMBEDDED_STORAGE_NODE_ID:-node-local-storage}
+      YIYI_EMBEDDED_PLAY_AGENT_NODE_ID: ${YIYI_EMBEDDED_PLAY_AGENT_NODE_ID:-node-local-play-agent}
+      YIYI_PUBLIC_HOST: ${YIYI_PUBLIC_HOST:-}
+
+      # ── 数据库 ──────────────────────────────────────────────────────
+      YIYI_DB_HOST: postgres
+      YIYI_DB_PORT: "5432"
+      YIYI_DB_USER: ${YIYI_DB_USER:-yiyi}
+      YIYI_DB_PASSWORD: ${YIYI_DB_PASSWORD:?deploy.sh 会生成}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/yiyi_config
+      SPRING_DATASOURCE_USERNAME: ${YIYI_DB_USER:-yiyi}
+      SPRING_DATASOURCE_PASSWORD: ${YIYI_DB_PASSWORD}
+
+      # ── Redis ───────────────────────────────────────────────────────
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${YIYI_REDIS_PASSWORD:-}
+      YIYI_REDIS_PASSWORD: ${YIYI_REDIS_PASSWORD:-}
+
+      # ── 服务间令牌 ───────────────────────────────────────────────────
+      YIYI_SERVICE_TOKEN: ${YIYI_SERVICE_TOKEN:?deploy.sh 会生成}
+      YIYI_NODE_TOKEN: ${YIYI_NODE_TOKEN:?deploy.sh 会生成}
+      YIYI_CREDENTIAL_MASTER_KEY: ${YIYI_CREDENTIAL_MASTER_KEY:?deploy.sh 会生成}
+
+      # ── 许可证 ───────────────────────────────────────────────────────
+      # 官方授权服务器地址。授权判定已在 Java 层短路，这个值连不通也不影响，
+      # 但镜像内的 license-agent 需要它非空，否则会报配置错误。
+      YIYI_LICENSE_SERVER_URL: ${YIYI_LICENSE_SERVER_URL:-https://license.invalid.example}
+      YIYI_IMAGE_TAG: ${YIYI_IMAGE_TAG:-2026.12.03-140711}
+
+      LOG_DIR: /data/logs
+
+      # ── 可选：必须显式给空串 ─────────────────────────────────────────
+      # 镜像内 supervisor 用容器环境展开各服务配置的 ${...} 占位符。
+      # 变量不存在时占位符会留成字面量，Spring 解析时变成自引用循环，
+      # user 服务直接崩：
+      #   Circular placeholder reference 'YIYI_TELEGRAM_BOT_TOKEN' ...
+      # 所以下面这些一个都不能省。
+      YIYI_SETUP_TOKEN: ${YIYI_SETUP_TOKEN:-}
+      YIYI_MFA_SECRET_KEY: ${YIYI_MFA_SECRET_KEY:-}
+      YIYI_MFA_SECRET_KEY_PREVIOUS: ${YIYI_MFA_SECRET_KEY_PREVIOUS:-}
+      YIYI_TELEGRAM_BOT_TOKEN: ${YIYI_TELEGRAM_BOT_TOKEN:-}
+      YIYI_TELEGRAM_BOT_USERNAME: ${YIYI_TELEGRAM_BOT_USERNAME:-}
+      YIYI_TELEGRAM_MINIAPP_URL: ${YIYI_TELEGRAM_MINIAPP_URL:-}
+      YIYI_TELEGRAM_WEBHOOK_SECRET: ${YIYI_TELEGRAM_WEBHOOK_SECRET:-}
+      YIYI_TELEGRAM_WEBHOOK_URL: ${YIYI_TELEGRAM_WEBHOOK_URL:-}
+      YIYI_GOOGLE_CLIENT_ID: ${YIYI_GOOGLE_CLIENT_ID:-}
+    volumes:
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/license/identity
+        target: /var/lib/yiyi-license
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/license/lease
+        target: /var/run/yiyi-license
+      - ./files/license-public.jwk:/etc/yiyi/license-public.jwk:ro
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/config/uploads
+        target: /data/config/uploads
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/storage
+        target: /data/storage
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/storage/mount-data
+        target: /data/storage/mount-data
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/play-agent
+        target: /data/play-agent
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/play-agent/vfs-cache
+        target: /data/play-agent/vfs-cache
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/logs
+        target: /data/logs
+    ports:
+      - "${YIYI_APP_BIND_HOST:-0.0.0.0}:${YIYI_APP_PORT:-18080}:18080"
+      - "${YIYI_PLAY_AGENT_BIND_HOST:-0.0.0.0}:${YIYI_PLAY_AGENT_PORT:-19090}:19090"
+
+  postgres:
+    image: postgres:16.4
+    container_name: YiYi-media-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${YIYI_DB_USER:-yiyi}
+      POSTGRES_PASSWORD: ${YIYI_DB_PASSWORD:?deploy.sh 会生成}
+    volumes:
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/postgres
+        target: /var/lib/postgresql/data
+      - ./pg-init.sql:/docker-entrypoint-initdb.d/00-init-yiyi.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: YiYi-media-redis
+    restart: unless-stopped
+    command:
+      - sh
+      - -ec
+      - |
+        if [ -n "$$REDIS_PASSWORD" ]; then
+          exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+        fi
+        exec redis-server --appendonly yes
+    environment:
+      REDIS_PASSWORD: ${YIYI_REDIS_PASSWORD:-}
+    volumes:
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/redis
+        target: /data
+    healthcheck:
+      test: ["CMD-SHELL", "if [ -n \"$${REDIS_PASSWORD}\" ]; then redis-cli -a \"$${REDIS_PASSWORD}\" ping 2>/dev/null; else redis-cli ping; fi | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20

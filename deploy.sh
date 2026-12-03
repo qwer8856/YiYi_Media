@@ -1,0 +1,317 @@
+#!/usr/bin/env bash
+# deploy.sh —— YiYi Media 单机版（v1-standalone）自包含部署
+#
+#   ./deploy.sh                 全流程：检查 -> 生成 .env -> 建补丁镜像 -> 起栈 -> 验收
+#   ./deploy.sh images          只构建补丁镜像
+#   ./deploy.sh up              只起服务
+#   ./deploy.sh verify          只验收
+#   ./deploy.sh down            停栈（保留数据）
+#   ./deploy.sh reset           停栈并清空数据（含数据库）
+#
+# 可选参数：
+#   --dir <路径>        部署根目录（默认本脚本所在目录）
+#   --tag <镜像tag>     默认 2026.12.03-140711
+#   --ip <本机IP>       对外地址（默认自动探测，也可事后改 .env 的 YIYI_PUBLIC_HOST）
+#   --app-port <端口>   网页端口，默认 18080
+#   --play-port <端口>  播放代理端口，默认 19090
+#   --rebuild           不用 out/ 里的成品 jar，改用 fix-v2/build.sh 对镜像现打
+#
+# 依赖：docker（含 compose v2）、curl
+set -euo pipefail
+
+VERSION="2026-12-03.1"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BASE="$HERE"
+TAG="2026.12.03-140711"
+PUBLIC_IP=""
+APP_PORT="18080"
+PLAY_PORT="19090"
+REBUILD=0
+CMD="all"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dir)       BASE="$(cd "$2" && pwd 2>/dev/null || echo "$2")"; shift 2 ;;
+    --tag)       TAG="$2"; shift 2 ;;
+    --ip)        PUBLIC_IP="$2"; shift 2 ;;
+    --app-port)  APP_PORT="$2"; shift 2 ;;
+    --play-port) PLAY_PORT="$2"; shift 2 ;;
+    --rebuild)   REBUILD=1; shift ;;
+    images|up|verify|down|reset|all) CMD="$1"; shift ;;
+    -h|--help)   sed -n '2,22p' "$0"; exit 0 ;;
+    *) printf '未知参数: %s\n' "$1" >&2; exit 2 ;;
+  esac
+done
+
+IMG="ghcr.io/yiyi-product/yiyi-media-standalone:$TAG"
+PATCHED="yiyi-free/standalone:1203"
+FIXDIR="$HERE/fix-v2"
+SERVICES4="config gateway media user"
+
+say() { printf '\n\033[36m== %s\033[0m\n' "$*"; }
+ok()  { printf '   \033[32m%s\033[0m\n' "$*"; }
+warn(){ printf '   \033[33m%s\033[0m\n' "$*"; }
+die() { printf '\n\033[31m!! %s\033[0m\n' "$*" >&2; exit 1; }
+
+DC() { docker compose --project-directory "$BASE" -f "$BASE/compose.yaml" "$@"; }
+rand_hex()    { openssl rand -hex "${1:-24}" 2>/dev/null || head -c "${1:-24}" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+rand_b64_32() { openssl rand -base64 32 2>/dev/null | tr -d '\n'; }
+
+# ------------------------------------------------------------------ preflight
+preflight() {
+  say "0/6 环境检查  [deploy.sh $VERSION / 单机版]"
+  command -v docker >/dev/null || die "没有 docker"
+  docker compose version >/dev/null 2>&1 || die "没有 docker compose v2"
+  docker info >/dev/null 2>&1 || die "docker daemon 不可用"
+
+  local free
+  free=$(df -Pk "$BASE" | awk 'NR==2{print int($4/1024/1024)}')
+  [[ "$free" -ge 20 ]] && ok "磁盘剩余 ${free}G" || warn "磁盘剩余 ${free}G，建议 ≥20G（单机版镜像 1.9G + 数据）"
+
+  local used=() p
+  for p in "$APP_PORT" "$PLAY_PORT"; do
+    if ss -ltn 2>/dev/null | grep -q ":$p " || netstat -ltn 2>/dev/null | grep -q ":$p "; then used+=("$p"); fi
+  done
+  if [[ ${#used[@]} -gt 0 ]]; then
+    die "端口被占用: ${used[*]}  —— 用 --app-port / --play-port 换端口"
+  fi
+  ok "端口 ${APP_PORT} / ${PLAY_PORT} 空闲"
+
+  [[ -f "$BASE/compose.yaml" ]] || die "缺 compose.yaml"
+  [[ -d "$FIXDIR" ]] || die "缺补丁包 $FIXDIR"
+  ok "部署目录 $BASE"
+}
+
+# --------------------------------------------------------------------- .env
+gen_env() {
+  [[ -f "$BASE/.env" ]] && { ok ".env 已存在，沿用"; return; }
+  say "1/6 生成 .env（密钥类只生成一次，务必备份）"
+  [[ -n "$PUBLIC_IP" ]] || PUBLIC_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+  [[ -n "$PUBLIC_IP" ]] || warn "探测不到本机 IP，YIYI_PUBLIC_HOST 留空（可事后改 .env）"
+  cat > "$BASE/.env" <<EOF
+# 由 deploy.sh 于 $(date '+%F %T') 生成 —— 这些值一旦确定不要再改
+YIYI_PUBLIC_HOST=$PUBLIC_IP
+YIYI_APP_PORT=$APP_PORT
+YIYI_PLAY_AGENT_PORT=$PLAY_PORT
+
+YIYI_DB_USER=yiyi
+YIYI_DB_PASSWORD=$(rand_hex 24)
+YIYI_REDIS_PASSWORD=
+
+YIYI_SERVICE_TOKEN=$(rand_hex 32)
+YIYI_NODE_TOKEN=$(rand_hex 32)
+YIYI_SETUP_TOKEN=$(rand_hex 32)
+
+# MFA 加密密钥（32 字节 base64）：丢了所有 TOTP 绑定的用户要重绑
+YIYI_MFA_SECRET_KEY=$(rand_b64_32)
+# 云盘凭据主密钥（32 字节 base64）：丢了已保存的网盘账号凭据永远解不开
+YIYI_CREDENTIAL_MASTER_KEY=$(rand_b64_32)
+
+# 官方授权服务器（不依赖，补丁已在 Java 层短路）
+YIYI_LICENSE_SERVER_URL=https://license.invalid.example
+
+YIYI_IMAGE_TAG=$TAG
+YIYI_IMAGE_PREFIX=yiyi-free
+YIYI_IMAGE_SUFFIX=1203
+EOF
+  chmod 600 "$BASE/.env"
+  ok ".env 已生成（权限 600）"
+  ok "网页端口 $APP_PORT，播放端口 $PLAY_PORT"
+}
+
+# ----------------------------------------------------------------- 目录/文件
+prepare_files() {
+  say "2/6 建目录与前置文件"
+  local D="$BASE/data" L="$BASE/data/license"
+  mkdir -p "$D"/{postgres,redis,logs,config/uploads,storage/mount-data,play-agent/vfs-cache} \
+           "$L"/{lease,identity}
+  mkdir -p "$BASE/files"
+
+  [[ -f "$BASE/files/lease.jwt" ]] || printf 'eyJhbGciOiJFZERTQSJ9.ZHVtbXk.c2ln' > "$BASE/files/lease.jwt"
+  [[ -f "$BASE/files/license-public.jwk" ]] || \
+    printf '{"kty":"OKP","crv":"Ed25519","x":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}' > "$BASE/files/license-public.jwk"
+
+  [[ -f "$L/lease/lease.jwt" ]] || cp "$BASE/files/lease.jwt" "$L/lease/lease.jwt"
+
+  # config 以 uid=10001(yiyi) 运行，其余服务 root。不交属主它会报
+  # LICENSE_UNACTIVATED「许可证租约文件不存在」（目录进不去，isRegularFile 返回 false）。
+  if [[ $EUID -eq 0 ]]; then
+    chown -R 10001:999 "$L" 2>/dev/null || chown -R 10001:10001 "$L"
+    chown 10001:999 "$BASE/files/license-public.jwk" 2>/dev/null || true
+  else
+    warn "非 root：若状态报「许可证租约文件不存在」，执行 sudo chown -R 10001:999 $L"
+  fi
+  chmod 700 "$L/lease" "$L/identity"
+  chmod 644 "$L/lease/lease.jwt" "$BASE/files/license-public.jwk"
+
+  ok "lease 目录 $(stat -c '%u:%g %a' "$L/lease" 2>/dev/null || echo '?')，期望 10001:*"
+  warn "lease.jwt / jwk 是占位文件：补丁只看「文件存在」，不验内容"
+}
+
+# --------------------------------------------------------------------- 镜像
+pull_image() {
+  local img="$1" try
+  for try in 1 2 3; do
+    if docker pull -q "$img" >/dev/null 2>&1; then return 0; fi
+    warn "拉取失败（第 $try/3 次）: $img"
+    [[ $try -lt 3 ]] && sleep 8
+  done
+  if [[ -n "${GHCR_MIRROR:-}" ]]; then
+    local m="${GHCR_MIRROR%/}/${img#ghcr.io/}"
+    warn "改走加速器: $m"
+    if docker pull -q "$m" >/dev/null 2>&1; then docker tag "$m" "$img" && return 0; fi
+  fi
+  return 1
+}
+
+ensure_base_image() {
+  say "3/6 确保官方单机版镜像"
+  if docker image inspect "$IMG" >/dev/null 2>&1; then
+    ok "$IMG （本地已有）"
+  elif pull_image "$IMG"; then
+    ok "$IMG （已拉取）"
+  else
+    die "拉取失败: $IMG
+ 重试：for i in 1 2 3 4 5; do docker pull $IMG && break; sleep 10; done
+ 加速：GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh"
+  fi
+}
+
+build_image() {
+  say "4/6 构建补丁镜像 $PATCHED"
+  local JARDIR="$FIXDIR/out"
+
+  if [[ $REBUILD -eq 1 ]]; then
+    warn "--rebuild：从官方镜像现取 jar 重打补丁（需要能拉 eclipse-temurin / python 镜像）"
+    local tmp cid
+    tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+    cid=$(docker create "$IMG")
+    local s
+    for s in $SERVICES4; do docker cp "$cid:/opt/yiyi/services/$s.jar" "$tmp/$s.orig.jar" >/dev/null; done
+    docker rm "$cid" >/dev/null
+    for s in $SERVICES4; do
+      ( cd "$FIXDIR" && SRC="$tmp/$s.orig.jar" OUT="$tmp/$s.jar" bash build.sh >"$tmp/$s.log" 2>&1 ) \
+        || { tail -20 "$tmp/$s.log"; die "$s 打补丁失败"; }
+      grep -q '5arg=1 6arg=1' "$tmp/$s.log" || { tail -20 "$tmp/$s.log"; die "$s 校验入口没命中"; }
+      grep -q 'bind=1'        "$tmp/$s.log" || { tail -20 "$tmp/$s.log"; die "$s 绑定层没命中"; }
+      ok "$s 补丁完成"
+    done
+    JARDIR="$tmp"
+  else
+    local s
+    for s in $SERVICES4; do
+      [[ -f "$FIXDIR/out/$s.jar" ]] || die "缺 $FIXDIR/out/$s.jar（或用 --rebuild）"
+    done
+    ok "使用 fix-v2/out 里的成品 jar"
+  fi
+
+  local ctx s
+  ctx=$(mktemp -d)
+  for s in $SERVICES4; do cp "$JARDIR/$s.jar" "$ctx/$s.jar"; done
+  cat > "$ctx/Dockerfile" <<EOF
+FROM $IMG
+USER root
+COPY config.jar gateway.jar media.jar user.jar /opt/yiyi/services/
+RUN chown yiyi:yiyi /opt/yiyi/services/*.jar
+EOF
+  docker build -q -t "$PATCHED" -f "$ctx/Dockerfile" "$ctx" >/dev/null
+  rm -rf "$ctx"
+
+  for s in $SERVICES4; do
+    local h1 h2
+    h1=$(sha256sum "$JARDIR/$s.jar" | cut -d' ' -f1)
+    h2=$(docker run --rm --entrypoint sh "$PATCHED" -c "sha256sum /opt/yiyi/services/$s.jar" | cut -d' ' -f1)
+    [[ "$h1" == "$h2" ]] || die "$s 镜像内 jar 与预期不符"
+    ok "$s  内层 sha256=${h1:0:16}…"
+  done
+  local ho hn
+  ho=$(docker run --rm --entrypoint sh "$IMG" -c 'sha256sum /opt/yiyi/services/storage.jar' | cut -d' ' -f1)
+  hn=$(docker run --rm --entrypoint sh "$PATCHED" -c 'sha256sum /opt/yiyi/services/storage.jar' | cut -d' ' -f1)
+  [[ "$ho" == "$hn" ]] || die "storage.jar 被意外改动（它不参与授权判定，不该动）"
+  ok "storage.jar 未改动（${ho:0:16}…）"
+}
+
+# ---------------------------------------------------------------------- 起
+bring_up() {
+  say "5/6 启动"
+  docker image inspect "$PATCHED" >/dev/null 2>&1 || die "镜像不存在，先跑 ./deploy.sh images"
+  DC up -d
+
+  local port
+  port=$(sed -n 's/^YIYI_APP_PORT=//p' "$BASE/.env" 2>/dev/null | head -1)
+  port="${port:-$APP_PORT}"
+  ok "已启动，等待就绪（单机版要顺序起 8 个服务，最多 300 秒）"
+  local i ready=0
+  for ((i = 1; i <= 100; i++)); do
+    if curl -s --max-time 4 "http://127.0.0.1:$port/api/license/status" 2>/dev/null | grep -q '"state"'; then
+      ready=1; break
+    fi
+    printf '.'; sleep 3
+  done
+  echo
+  [[ $ready -eq 1 ]] || { DC logs --tail 60 yiyi-media; die "300 秒内没起来，看上面的日志"; }
+  ok "服务已响应"
+}
+
+# --------------------------------------------------------------------- 验收
+verify() {
+  say "6/6 验收"
+  local port
+  port=$(sed -n 's/^YIYI_APP_PORT=//p' "$BASE/.env" 2>/dev/null | head -1)
+  port="${port:-$APP_PORT}"
+
+  local r bad=0 i
+  r=""
+  for ((i = 1; i <= 20; i++)); do
+    r=$(curl -s --max-time 5 "http://127.0.0.1:$port/api/license/status" 2>/dev/null || true)
+    echo "$r" | grep -q '"state"' && break
+    sleep 3
+  done
+  echo "   $r"
+  echo "$r" | grep -q '"state":"ACTIVE"'      || { warn "状态不是 ACTIVE"; bad=1; }
+  echo "$r" | grep -q '"edition":"STANDALONE"' || { warn "edition 不是 STANDALONE，检查 YIYI_DEPLOYMENT_MODE"; bad=1; }
+  [[ $bad -eq 0 ]] && ok "授权放行，edition=STANDALONE"
+
+  local init
+  init=$(curl -s --max-time 5 "http://127.0.0.1:$port/api/auth/setup/status" || true)
+  echo "   初始化状态: ${init:-<无响应>}"
+
+  cat <<EOF
+
+──────────── 完成 ────────────
+网页       http://${PUBLIC_IP:-<本机IP>}:${port}
+播放代理   ${PLAY_PORT}
+授权状态   http://127.0.0.1:${port}/api/license/status
+配置       $BASE/.env
+
+若 setup/status 返回 {"initialized":false}，建管理员：
+  TOKEN=\$(grep '^YIYI_SETUP_TOKEN=' $BASE/.env | cut -d= -f2)
+  curl -s -X POST http://127.0.0.1:${port}/api/auth/setup/init \\
+    -H 'Content-Type: application/json' -H "X-YiYi-Setup-Token: \$TOKEN" \\
+    -d '{"username":"admin","password":"<你的密码>","email":"admin@local","remark":"","avatarUrl":"",
+         "enabled":true,"isAdmin":true,"allowDownload":true,"expiresAt":null,"mediaLibraries":[],
+         "bandwidthLimitKbps":0,"maxConcurrentStreams":0,"webPlayerEnabled":true,
+         "oneOneFivePlaybackMode":"DIRECT","cloudPlaybackModes":{},"cloudPlaybackPolicy":{}}'
+
+备份（丢了不可恢复）：$BASE/.env 与 $BASE/data
+EOF
+}
+
+cmd_down()  { DC down; ok "已停止，数据保留在 $BASE/data"; }
+cmd_reset() {
+  warn "reset 会删除容器和全部数据（数据库、上传、日志）"
+  read -r -p "   确认？输入 yes: " a
+  [[ "$a" == "yes" ]] || die "已取消"
+  DC down -v 2>/dev/null || DC down
+  rm -rf "$BASE/data"
+  ok "已清空，重新 ./deploy.sh 即可"
+}
+
+case "$CMD" in
+  all)    preflight; gen_env; prepare_files; ensure_base_image; build_image; bring_up; verify ;;
+  images) preflight; gen_env; prepare_files; ensure_base_image; build_image ;;
+  up)     preflight; ensure_base_image; build_image; bring_up; verify ;;
+  verify) verify ;;
+  down)   cmd_down ;;
+  reset)  cmd_reset ;;
+esac
