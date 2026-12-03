@@ -1,171 +1,274 @@
-name: yiyi
-
-# ─────────────────────────────────────────────────────────────────────────────
-# YiYi Media v2 分布式（控制面同机）—— 全新服务器部署用
-# 配套：deploy.sh 一键脚本、fix-v2/ 补丁包、README.md 说明
+# YiYi Media 分布式部署（DISTRIBUTED）—— 控制面按角色拆分到多台机器。
 #
-# 特点：
-#   * 不依赖官方 license-center / license-agent（授权判定已被补丁短路）
-#   * license-agent 换成内置桩，只为了让「新增工作节点」这一步能过
-#   * 端口全部 1808x，network_mode: host（和官方形态一致）
-# ─────────────────────────────────────────────────────────────────────────────
+# 适用模式：分布式部署。单机版部署请用 compose.yaml（三容器聚合形态）。
+#
+# 这是从单机版拆分出的独立文件，继续维护原有的多服务器能力：
+#   * 每台机器通过 Compose profile 决定本机跑哪些服务；
+#   * control / user / media / edge 都是**分布式部署内部的角色**，不是独立部署模式；
+#   * Storage 与 Play Agent 是外部工作节点，不由本文件安装，在网页「节点管理」创建后
+#     自助部署（安装脚本与节点二进制由 config 服务分发）；
+#   * 分布式部署只接受 edition=DISTRIBUTED 的许可证（计划 §8.7）。
+#   * control 角色的 PostgreSQL 与 Redis 可任选自带或外部，两者互相独立：
+#       YIYI_DB_MODE=bundled|external      PostgreSQL
+#       YIYI_REDIS_MODE=bundled|external   Redis
+#
+# 使用方式：安装脚本 install-distributed.sh 会按 .env 里的 YIYI_DEPLOY_ROLE 写入
+# COMPOSE_PROFILES，之后直接 `docker compose -f compose.distributed.yaml ps` 即可。
+# 单机版不使用本文件，也不通过 profile 启动多个应用容器。
+#
+# 注意：本文件与单机版 compose.yaml 共享同一个 postgres-init.sql，但两者绝不会
+# 在同一个部署目录里同时启用 —— 单机版三容器与分布式角色拓扑是互斥的两种形态。
+
+# Compose 项目名保持 yiyi：既有分布式部署的容器都属于项目 yiyi，
+# 改名会让升级时认不出旧容器、把它们变成孤儿。项目名与单机版相同是有意的，
+# 两种形态互斥，且安装脚本会拒绝在已有另一种形态的机器上直接切换。
+name: yiyi
 
 x-license-env: &license-env
   YIYI_LICENSE_LEASE_FILE: /var/run/yiyi-license/lease.jwt
   YIYI_LICENSE_PUBLIC_JWK_FILE: /etc/yiyi/license-public.jwk
   YIYI_LICENSE_NATIVE_REQUIRED: "true"
   YIYI_LICENSE_NATIVE_LIBRARY: /opt/yiyi/lib/libyiyi_license_native.so
-  YIYI_SERVICE_TOKEN: ${YIYI_SERVICE_TOKEN:?deploy.sh 会生成}
-  YIYI_NODE_TOKEN: ${YIYI_NODE_TOKEN:?deploy.sh 会生成}
-
-x-license-vols: &license-vols
-  - ${YIYI_BASE}/data/license/lease:/var/run/yiyi-license:ro
-  - ${YIYI_BASE}/files/license-public.jwk:/etc/yiyi/license-public.jwk:ro
 
 services:
   postgres:
+    profiles: ["control"]
     image: postgres:16.4
-    container_name: yiyi-postgres
     restart: unless-stopped
+    # 是否在本机启动数据库由 replicas 控制（YIYI_DB_MODE=external 时安装脚本写 0）。
+    # 这里不用 profile 排除：本服务的 profile 是 control，而 profile 是"或"语义，
+    # 只要启用了 control 就会把 postgres 一起带起来，无法单独剔除。
+    deploy:
+      replicas: ${YIYI_POSTGRES_REPLICAS:-1}
+    # 每次启动按容器可用内存 / CPU 自动计算 shared_buffers、work_mem 等参数，
+    # 机器扩容或迁移后重启即生效；YIYI_PG_AUTOTUNE=false 时退回官方镜像默认行为。
+    entrypoint: ["bash", "/yiyi/postgres-autotune.sh"]
+    command: ["postgres"]
+    # 并行查询的共享内存走 /dev/shm；Docker 默认 64MB，调大 work_mem 后不够用。这只是上限，不预占内存。
+    shm_size: "1gb"
     environment:
-      POSTGRES_USER: ${YIYI_DB_USER:-yiyi}
-      POSTGRES_PASSWORD: ${YIYI_DB_PASSWORD:?deploy.sh 会生成}
-      POSTGRES_DB: ${YIYI_DB_USER:-yiyi}
+      POSTGRES_USER: ${YIYI_DB_USER:?请设置 YIYI_DB_USER}
+      POSTGRES_PASSWORD: ${YIYI_DB_PASSWORD:?请设置 YIYI_DB_PASSWORD}
+      YIYI_PG_AUTOTUNE: ${YIYI_PG_AUTOTUNE:-true}
     volumes:
-      - ${YIYI_BASE}/data/postgres:/var/lib/postgresql/data
-      - ${YIYI_BASE}/pg-init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/postgres
+        target: /var/lib/postgresql/data
+      - ./postgres-init.sql:/docker-entrypoint-initdb.d/00-init-yiyi.sql:ro
+      - ./postgres-autotune.sh:/yiyi/postgres-autotune.sh:ro
     ports:
-      - "127.0.0.1:5432:5432"
+      # control 角色下绑到 YIYI_INFRA_BIND_HOST（本机内网地址），供 user / media 连接。
+      # 用外部数据库时由安装脚本把 replicas 置 0，本服务不启动。
+      - "${YIYI_INFRA_BIND_HOST:-127.0.0.1}:${YIYI_DB_PORT:-5432}:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d postgres"]
       interval: 5s
       timeout: 3s
       retries: 20
       start_period: 10s
 
   redis:
+    profiles: ["control"]
     image: redis:7.4-alpine
-    container_name: yiyi-redis
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
+    # 同 postgres：YIYI_REDIS_MODE=external 时安装脚本写 0，使用外部 Redis。
+    # 与数据库**独立**选择，因此支持"外部数据库 + 自带 Redis"等任意组合。
+    deploy:
+      replicas: ${YIYI_REDIS_REPLICAS:-1}
+    command:
+      - sh
+      - -ec
+      - |
+        if [ -n "$$REDIS_PASSWORD" ]; then
+          exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+        fi
+        exec redis-server --appendonly yes
+    environment:
+      REDIS_PASSWORD: ${YIYI_REDIS_PASSWORD:-}
     volumes:
-      - ${YIYI_BASE}/data/redis:/data
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/redis
+        target: /data
     ports:
-      - "127.0.0.1:6379:6379"
+      - "${YIYI_INFRA_BIND_HOST:-127.0.0.1}:${YIYI_REDIS_PORT:-6379}:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "if [ -n \"$${REDIS_PASSWORD}\" ]; then redis-cli -a \"$${REDIS_PASSWORD}\" ping 2>/dev/null; else redis-cli ping; fi | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 20
 
-  # 桩 license-agent：所有请求回 200，用于让「新增节点」的
-  # LicenseNodeQuotaService.callAgent("/v1/node-allocations") 通过
   license-agent:
+    profiles: ["control"]
     image: python:3.11-slim
-    container_name: yiyi-license-agent
+    container_name: YiYi-license-agent
     restart: unless-stopped
     network_mode: host
     command: python3 /agent.py 18088
     volumes:
-      - ${YIYI_BASE}/agent-stub/agent.py:/agent.py:ro
-
+      - ./agent-stub/agent.py:/agent.py:ro
   config:
+    profiles: ["control"]
     image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/config:${YIYI_IMAGE_SUFFIX:-1203}
-    container_name: yiyi-config
     restart: unless-stopped
     network_mode: host
     environment:
       <<: *license-env
+      # 部署形态：Config 是能力边界的计算方（计划 §9.1）。它只用于收窄能力，
+      # 产品版本始终以签名租约的 edition claim 为准。
       YIYI_DEPLOYMENT_MODE: DISTRIBUTED
       SERVER_ADDRESS: 0.0.0.0
-      SERVER_PORT: "18085"
-      SPRING_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:5432/yiyi_config
-      SPRING_DATASOURCE_USERNAME: ${YIYI_DB_USER:-yiyi}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://${YIYI_DB_HOST:-127.0.0.1}:${YIYI_DB_PORT:-5432}/yiyi_config
+      SPRING_DATASOURCE_USERNAME: ${YIYI_DB_USER}
       SPRING_DATASOURCE_PASSWORD: ${YIYI_DB_PASSWORD}
       CONFIG_REGISTRY_HOST: ${YIYI_ADVERTISE_HOST:?请设置本机可达地址}
       CONFIG_REGISTRY_IP: ${YIYI_ADVERTISE_HOST}
-      YIYI_USER_SERVER_URL: http://127.0.0.1:18082
+      YIYI_USER_SERVER_URL: http://${YIYI_USER_HOST:-127.0.0.1}:18082
       YIYI_LICENSE_AGENT_URL: http://127.0.0.1:18088
+      YIYI_SERVICE_TOKEN: ${YIYI_SERVICE_TOKEN:?请设置高熵服务令牌}
+      YIYI_NODE_TOKEN: ${YIYI_NODE_TOKEN:?请设置高熵节点令牌}
       YIYI_UPLOAD_DIR: /data/uploads
       LOG_DIR: /data/logs
-      YIYI_SETUP_TOKEN: ${YIYI_SETUP_TOKEN:-}
-    volumes: *license-vols
-    depends_on:
-      postgres: { condition: service_healthy }
-      redis:    { condition: service_healthy }
+    volumes:
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/license/lease
+        target: /var/run/yiyi-license
+        read_only: true
+      - ./config/license-public.runtime.jwk:/etc/yiyi/license-public.jwk:ro
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/config/uploads
+        target: /data/uploads
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/logs/config
+        target: /data/logs
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:18085/actuator/health >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 
   user:
+    profiles: ["user"]
     image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/user:${YIYI_IMAGE_SUFFIX:-1203}
-    container_name: yiyi-user
     restart: unless-stopped
     network_mode: host
     environment:
       <<: *license-env
       SERVER_ADDRESS: 0.0.0.0
-      SERVER_PORT: "18082"
-      SPRING_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:5432/yiyi_user
-      SPRING_DATASOURCE_USERNAME: ${YIYI_DB_USER:-yiyi}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://${YIYI_DB_HOST:-127.0.0.1}:${YIYI_DB_PORT:-5432}/yiyi_user
+      SPRING_DATASOURCE_USERNAME: ${YIYI_DB_USER}
       SPRING_DATASOURCE_PASSWORD: ${YIYI_DB_PASSWORD}
-      REDIS_HOST: 127.0.0.1
-      REDIS_PORT: "6379"
-      USER_REGISTRY_CONFIG_SERVER: http://127.0.0.1:18085
-      USER_REGISTRY_HOST: ${YIYI_ADVERTISE_HOST}
+      REDIS_HOST: ${YIYI_REDIS_HOST:-127.0.0.1}
+      REDIS_PORT: ${YIYI_REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${YIYI_REDIS_PASSWORD:-}
+      USER_REGISTRY_CONFIG_SERVER: http://${YIYI_CONFIG_HOST:-127.0.0.1}:18085
+      USER_REGISTRY_HOST: ${YIYI_ADVERTISE_HOST:?请设置本机可达地址}
       USER_REGISTRY_IP: ${YIYI_ADVERTISE_HOST}
+      YIYI_SERVICE_TOKEN: ${YIYI_SERVICE_TOKEN}
+      YIYI_NODE_TOKEN: ${YIYI_NODE_TOKEN}
+      # 管理员验证器密钥：.env 不会自动传入容器，需显式注入。
       YIYI_SETUP_TOKEN: ${YIYI_SETUP_TOKEN:-}
-      YIYI_MFA_SECRET_KEY: ${YIYI_MFA_SECRET_KEY:?deploy.sh 会生成}
+      YIYI_MFA_SECRET_KEY: ${YIYI_MFA_SECRET_KEY:-}
+      YIYI_MFA_SECRET_KEY_PREVIOUS: ${YIYI_MFA_SECRET_KEY_PREVIOUS:-}
+      YIYI_TELEGRAM_BOT_TOKEN: ${YIYI_TELEGRAM_BOT_TOKEN:-}
+      YIYI_TELEGRAM_BOT_USERNAME: ${YIYI_TELEGRAM_BOT_USERNAME:-}
+      YIYI_TELEGRAM_MINIAPP_URL: ${YIYI_TELEGRAM_MINIAPP_URL:-}
+      YIYI_TELEGRAM_WEBHOOK_SECRET: ${YIYI_TELEGRAM_WEBHOOK_SECRET:-}
+      YIYI_TELEGRAM_WEBHOOK_URL: ${YIYI_TELEGRAM_WEBHOOK_URL:-}
+      YIYI_GOOGLE_CLIENT_ID: ${YIYI_GOOGLE_CLIENT_ID:-}
       LOG_DIR: /data/logs
-    volumes: *license-vols
-    depends_on:
-      postgres: { condition: service_healthy }
-      redis:    { condition: service_healthy }
+    volumes:
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/license/lease
+        target: /var/run/yiyi-license
+        read_only: true
+      - ./config/license-public.runtime.jwk:/etc/yiyi/license-public.jwk:ro
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/logs/user
+        target: /data/logs
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:18082/actuator/health >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 
   media:
+    profiles: ["media"]
     image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/media:${YIYI_IMAGE_SUFFIX:-1203}
-    container_name: yiyi-media
     restart: unless-stopped
     network_mode: host
     environment:
       <<: *license-env
       SERVER_ADDRESS: 0.0.0.0
-      SERVER_PORT: "18083"
-      SPRING_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:5432/yiyi_media
-      SPRING_DATASOURCE_USERNAME: ${YIYI_DB_USER:-yiyi}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://${YIYI_DB_HOST:-127.0.0.1}:${YIYI_DB_PORT:-5432}/yiyi_media
+      SPRING_DATASOURCE_USERNAME: ${YIYI_DB_USER}
       SPRING_DATASOURCE_PASSWORD: ${YIYI_DB_PASSWORD}
-      REDIS_HOST: 127.0.0.1
-      REDIS_PORT: "6379"
-      MEDIA_CONFIG_SERVER_URL: http://127.0.0.1:18085
-      MEDIA_REGISTRY_HOST: ${YIYI_ADVERTISE_HOST}
+      REDIS_HOST: ${YIYI_REDIS_HOST:-127.0.0.1}
+      REDIS_PORT: ${YIYI_REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${YIYI_REDIS_PASSWORD:-}
+      MEDIA_CONFIG_SERVER_URL: http://${YIYI_CONFIG_HOST:-127.0.0.1}:18085
+      MEDIA_REGISTRY_HOST: ${YIYI_ADVERTISE_HOST:?请设置本机可达地址}
       MEDIA_REGISTRY_IP: ${YIYI_ADVERTISE_HOST}
-      YIYI_CREDENTIAL_MASTER_KEY: ${YIYI_CREDENTIAL_MASTER_KEY:?deploy.sh 会生成}
+      YIYI_SERVICE_TOKEN: ${YIYI_SERVICE_TOKEN}
+      YIYI_NODE_TOKEN: ${YIYI_NODE_TOKEN}
       LOG_DIR: /data/logs
-    volumes: *license-vols
-    depends_on:
-      postgres: { condition: service_healthy }
+    volumes:
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/license/lease
+        target: /var/run/yiyi-license
+        read_only: true
+      - ./config/license-public.runtime.jwk:/etc/yiyi/license-public.jwk:ro
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/logs/media
+        target: /data/logs
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:18083/actuator/health >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 
   gateway:
+    profiles: ["edge"]
     image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/gateway:${YIYI_IMAGE_SUFFIX:-1203}
-    container_name: yiyi-gateway
     restart: unless-stopped
     network_mode: host
     environment:
       <<: *license-env
       SERVER_ADDRESS: 0.0.0.0
       SERVER_PORT: "18086"
-      YIYI_UPSTREAM_CONFIG: http://127.0.0.1:18085
-      YIYI_UPSTREAM_USER: http://127.0.0.1:18082
-      GATEWAY_REGISTRY_HOST: ${YIYI_ADVERTISE_HOST}
+      YIYI_UPSTREAM_CONFIG: http://${YIYI_CONFIG_HOST:-127.0.0.1}:18085
+      YIYI_UPSTREAM_USER: http://${YIYI_USER_HOST:-127.0.0.1}:18082
+      GATEWAY_REGISTRY_HOST: ${YIYI_ADVERTISE_HOST:?请设置本机可达地址}
       GATEWAY_REGISTRY_PORT: "18086"
       YIYI_LOCAL_HOST_REWRITE: ${YIYI_ADVERTISE_HOST}
+      YIYI_SERVICE_TOKEN: ${YIYI_SERVICE_TOKEN}
+      YIYI_NODE_TOKEN: ${YIYI_NODE_TOKEN}
       LOG_DIR: /data/logs
-    volumes: *license-vols
-    depends_on:
-      config: { condition: service_started }
-      user:   { condition: service_started }
+    volumes:
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/license/lease
+        target: /var/run/yiyi-license
+        read_only: true
+      - ./config/license-public.runtime.jwk:/etc/yiyi/license-public.jwk:ro
+      - type: bind
+        source: ${YIYI_DATA_DIR:-./data}/logs/gateway
+        target: /data/logs
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:18086/actuator/health >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 
   frontend:
+    profiles: ["edge"]
     image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/frontend:${YIYI_IMAGE_SUFFIX:-1203}
-    container_name: yiyi-frontend
     restart: unless-stopped
     network_mode: host
-    depends_on:
-      gateway: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:18080/"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
