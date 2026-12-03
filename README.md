@@ -53,31 +53,32 @@ for i in 1 2 3 4 5; do docker pull "$IMG" && break; sleep 10; done
 
 ---
 
-## 单机版（v1-standalone）
+## 单机版（v1-standalone）在另一个分支
 
-官方仓库 `YiYi-media-deploy` 的 **`main` 分支**是单机版：一个聚合镜像
+官方仓库 `YiYi-media-deploy` 的 `main` 分支是**单机版**：一个聚合镜像
 `yiyi-media-standalone`（内置 8 个服务）+ postgres + redis。
 
-**这套补丁同样适用**，而且不需要另做一份：
+本仓库不把两套混在一起，**单机版放在独立分支**：
 
 ```bash
-git clone -b main https://github.com/YiYi-Product/YiYi-media-deploy.git /opt/yiyi_media
-cd /opt/yiyi_media && cp .env.example .env && sudo ./install.sh
-
-cd ~/YiYi_Media/v1-standalone
+git clone -b v1-standalone https://github.com/qwer8856/YiYi_Media.git YiYi_Media_v1
+cd YiYi_Media_v1
 sudo ./deploy-standalone.sh /opt/yiyi_media
 ```
 
-细节见 [`v1-standalone/README.md`](v1-standalone/README.md)。要点：
+[`v1-standalone` 分支](https://github.com/qwer8856/YiYi_Media/tree/v1-standalone) 里的内容：
 
-- 单机版 `/opt/yiyi/services/` 下 config/gateway/media/user 四个 jar 与 v2 **逐字节相同**，
-  `fix-v2/out/*.jar` 一套通用
-- `storage.jar` **不参与授权判定**，原样保留
-- `StubClaims` 按容器环境变量 `YIYI_DEPLOYMENT_MODE` 决定 edition——
-  `STANDALONE` 走单机版，`DISTRIBUTED`（或不设）走分布式
+```
+README.md                单机版完整说明（含三个部署坑）
+deploy-standalone.sh     一键：拉镜像→建补丁镜像→放占位文件→换镜像→验收
+fix-v2/                  补丁工具 + out/*.jar
+files/                   占位 lease.jwt / license-public.jwk
+```
 
-实测：`edition=STANDALONE`、`editionMatchesDeployment=true`、`embeddedNodes=true`，
-内置 `node-local-storage` / `node-local-play-agent` 均 `EMBEDDED + ONLINE`。
+分支之间共享同一批 jar（git 按内容寻址，不额外占空间），因为实测单机版
+`/opt/yiyi/services/` 下 config/gateway/media/user 四个 jar 与分布式版**逐字节相同**，
+`storage.jar` 不参与授权判定。区别只在 `StubClaims` 按容器环境变量
+`YIYI_DEPLOYMENT_MODE` 选择 edition：`STANDALONE` / `DISTRIBUTED`。
 
 ---
 
@@ -101,7 +102,6 @@ sudo ./deploy-standalone.sh /opt/yiyi_media
 │   ├── src/                  PatchCore.java / StubClaims.java
 │   └── stub/                 LicenseVerifier 桩
 ├── .localtest/               本机 Windows 验证用（bridge + 3808x 端口）
-├── v1-standalone/            单机版补丁（Dockerfile + 一键脚本 + 说明）
 └── docs/
     ├── 部署教程.md            完整部署教程（15 节）
     ├── 从-11.29-升级到-1203.md 旧部署升级指南
