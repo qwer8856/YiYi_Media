@@ -1,0 +1,10 @@
+# 二进制与行尾约定，避免 CRLF 把 jar 弄坏
+*.jar   binary
+*.class binary
+*.jwk   text eol=lf
+*.sh    text eol=lf
+*.yaml  text eol=lf
+*.yml   text eol=lf
+*.md    text
+*.java  text
+*.py    text

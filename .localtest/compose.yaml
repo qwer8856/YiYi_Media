@@ -1,0 +1,150 @@
+name: yiyideploy-local
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 本地测试用 compose（Windows / Docker Desktop）
+#
+# 和上级 ../compose.yaml 的唯一区别：
+#   * 上级用 network_mode: host + 固定 1808x 端口（生产形态）
+#   * 这里用 bridge 网络 + 映射到 3808x，因为 Docker Desktop 的 host 网络
+#     不把端口暴露给 Windows 宿主
+#   * 因此服务间地址从 127.0.0.1 改成容器名
+#   * frontend 用 yiyi1203/frontend:patched（nginx 反代已改成 gateway:18086）
+#
+# 生产部署请用上级的 compose.yaml + deploy.sh，不要用这个。
+# ─────────────────────────────────────────────────────────────────────────────
+
+x-license-env: &license-env
+  YIYI_LICENSE_LEASE_FILE: /var/run/yiyi-license/lease.jwt
+  YIYI_LICENSE_PUBLIC_JWK_FILE: /etc/yiyi/license-public.jwk
+  YIYI_LICENSE_NATIVE_REQUIRED: "true"
+  YIYI_LICENSE_NATIVE_LIBRARY: /opt/yiyi/lib/libyiyi_license_native.so
+  YIYI_SERVICE_TOKEN: 1111111111111111111111111111111111111111111111111111111111111111
+  YIYI_NODE_TOKEN: 2222222222222222222222222222222222222222222222222222222222222222
+
+x-license-vols: &license-vols
+  - ./lic/lease:/var/run/yiyi-license:ro
+  - ./lic/license-public.jwk:/etc/yiyi/license-public.jwk:ro
+
+services:
+  pg:
+    image: postgres:16.4
+    container_name: ydl-pg
+    environment:
+      POSTGRES_USER: yiyi
+      POSTGRES_PASSWORD: yiyi-local-pw
+    volumes:
+      - ../pg-init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "35432:5432"
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: ydl-redis
+    ports:
+      - "36379:6379"
+
+  license-agent:
+    image: python:3.11-slim
+    container_name: ydl-agent
+    command: python3 /agent.py 18088
+    volumes:
+      - ../agent-stub/agent.py:/agent.py:ro
+    ports:
+      - "38088:18088"
+
+  config:
+    image: yiyi-free/config:1203
+    container_name: ydl-config
+    environment:
+      <<: *license-env
+      YIYI_DEPLOYMENT_MODE: DISTRIBUTED
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "18085"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://pg:5432/yiyi_config
+      SPRING_DATASOURCE_USERNAME: yiyi
+      SPRING_DATASOURCE_PASSWORD: yiyi-local-pw
+      CONFIG_REGISTRY_HOST: config
+      CONFIG_REGISTRY_IP: config
+      YIYI_USER_SERVER_URL: http://user:18082
+      YIYI_LICENSE_AGENT_URL: http://license-agent:18088
+      YIYI_UPLOAD_DIR: /data/uploads
+      LOG_DIR: /data/logs
+      YIYI_SETUP_TOKEN: local-setup-token
+    volumes: *license-vols
+    ports:
+      - "38085:18085"
+    depends_on: [pg]
+
+  user:
+    image: yiyi-free/user:1203
+    container_name: ydl-user
+    environment:
+      <<: *license-env
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "18082"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://pg:5432/yiyi_user
+      SPRING_DATASOURCE_USERNAME: yiyi
+      SPRING_DATASOURCE_PASSWORD: yiyi-local-pw
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      USER_REGISTRY_CONFIG_SERVER: http://config:18085
+      USER_REGISTRY_HOST: user
+      USER_REGISTRY_IP: user
+      YIYI_SETUP_TOKEN: local-setup-token
+      YIYI_MFA_SECRET_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      LOG_DIR: /data/logs
+    volumes: *license-vols
+    ports:
+      - "38082:18082"
+    depends_on: [pg, redis]
+
+  media:
+    image: yiyi-free/media:1203
+    container_name: ydl-media
+    environment:
+      <<: *license-env
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "18083"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://pg:5432/yiyi_media
+      SPRING_DATASOURCE_USERNAME: yiyi
+      SPRING_DATASOURCE_PASSWORD: yiyi-local-pw
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      MEDIA_CONFIG_SERVER_URL: http://config:18085
+      MEDIA_REGISTRY_HOST: media
+      MEDIA_REGISTRY_IP: media
+      YIYI_CREDENTIAL_MASTER_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      LOG_DIR: /data/logs
+    volumes: *license-vols
+    ports:
+      - "38083:18083"
+    depends_on: [pg, redis]
+
+  gateway:
+    image: yiyi-free/gateway:1203
+    container_name: ydl-gateway
+    environment:
+      <<: *license-env
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "18086"
+      YIYI_UPSTREAM_CONFIG: http://config:18085
+      YIYI_UPSTREAM_USER: http://user:18082
+      GATEWAY_REGISTRY_HOST: gateway
+      GATEWAY_REGISTRY_PORT: "18086"
+      YIYI_LOCAL_HOST_REWRITE: gateway
+      LOG_DIR: /data/logs
+    volumes: *license-vols
+    ports:
+      - "38086:18086"
+    depends_on: [config, user]
+
+  frontend:
+    image: yiyi1203/frontend:patched
+    container_name: ydl-frontend
+    ports:
+      - "38080:18080"
+    depends_on: [gateway]
+
+volumes:
+  pgdata:

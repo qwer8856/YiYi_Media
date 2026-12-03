@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# fix-v2 一键构建（Linux / macOS）—— 与 build.ps1 等价
+#
+#   bash build.sh                      # 用本目录 stub/ 里的 LicenseVerifier 桩
+#   SRC=/path/app.orig.jar bash build.sh
+#   OUT=/path/app.v2.jar   bash build.sh
+#
+# 需要 docker，本机不需要 JDK / Python。
+# 改三类东西 + 新增一个类（都在内层 YiYi-license-core-*.jar 里）：
+#   1. LicenseVerifier.class                整体换成返回 ACTIVE 的桩
+#   2. x190f769c4892f2f6c243.class          5 参 + 6 参两个校验入口 -> StubClaims.active(...)
+#   3. FileLicenseRuntime.class             绑定层 x1fa3b(LicenseValidation,Instant) -> 恒等返回
+#   4. StubClaims.class                     新增
+set -euo pipefail
+cd "$(dirname "$0")"
+
+SRC="${SRC:-../patch/config-app.orig.jar}"
+OUT="${OUT:-out/app.v2.jar}"
+JDK_IMAGE="${JDK_IMAGE:-eclipse-temurin:21-jdk}"
+PY_IMAGE="${PY_IMAGE:-python:3.11-slim}"
+
+[[ -f "$SRC" ]] || { echo "!! 找不到原始包: $SRC（用 SRC=... 指定）" >&2; exit 1; }
+[[ -f "stub/com/YiYi/license/core/LicenseVerifier.class" ]] \
+  || { echo "!! 缺 stub/com/YiYi/license/core/LicenseVerifier.class" >&2; exit 1; }
+
+rm -rf work
+mkdir -p out work/src/com/YiYi/license/core work/build work/corepatch \
+         work/override/com/YiYi/license/core
+cp src/StubClaims.java work/src/com/YiYi/license/core/StubClaims.java
+cp src/PatchCore.java   work/src/PatchCore.java
+
+SRC_ABS="$(cd "$(dirname "$SRC")" && pwd)/$(basename "$SRC")"
+OUT_DIR="$(cd "$(dirname "$OUT")" && pwd)"
+mkdir -p "$OUT_DIR"
+
+echo "== 1/5 从原始包取内层 jar / spring-core / 待改写类"
+# 注意：必须带 -i，否则 docker 不转发 stdin，python3 - 读到 EOF 直接退出，
+#       inner.jar / spring-core.jar 一个都不会生成（javac 会报满屏 Opcodes 找不到）。
+docker run --rm -i -v "$SRC_ABS:/in/app.jar:ro" -v "$PWD/work:/w" "$PY_IMAGE" python3 - <<'PY'
+import zipfile
+zf = zipfile.ZipFile("/in/app.jar")
+inner = next(n for n in zf.namelist()
+             if n.startswith("BOOT-INF/lib/") and "YiYi-license-core" in n and n.endswith(".jar"))
+open("/w/inner.jar", "wb").write(zf.read(inner))
+print("inner jar:", inner)
+zi = zipfile.ZipFile("/w/inner.jar")
+for cls, dst in (("x190f769c4892f2f6c243", "corepatch_src.class"),
+                 ("FileLicenseRuntime", "runtime_src.class")):
+    open("/w/" + dst, "wb").write(zi.read("com/YiYi/license/core/%s.class" % cls))
+    print("extracted", cls)
+n_core = 0
+for n in zf.namelist():
+    if n.startswith("BOOT-INF/lib/") and "spring-core" in n:
+        open("/w/spring-core.jar", "wb").write(zf.read(n))
+        print("spring-core:", n)
+        n_core += 1
+if not n_core:
+    raise SystemExit("ERROR: 包内没找到 spring-core jar")
+PY
+
+for f in inner.jar spring-core.jar corepatch_src.class runtime_src.class; do
+  [[ -s "work/$f" ]] || { echo "!! 抽取失败：work/$f 不存在或是空文件" >&2; exit 1; }
+done
+echo "   抽取完成：inner.jar / spring-core.jar / corepatch_src.class / runtime_src.class"
+
+echo "== 2/5 编译 StubClaims + PatchCore"
+docker run --rm -v "$PWD/work:/w" "$JDK_IMAGE" sh -c '
+  set -e
+  cd /w
+  javac -cp inner.jar:spring-core.jar -d build src/com/YiYi/license/core/StubClaims.java src/PatchCore.java
+  echo "javac ok"
+'
+
+echo "== 3/5 改写校验入口 + 绑定层"
+docker run --rm -v "$PWD/work:/w" "$JDK_IMAGE" sh -c '
+  set -e
+  cd /w
+  java -cp build:spring-core.jar PatchCore corepatch_src.class corepatch/x190f769c4892f2f6c243.class
+  java -cp build:spring-core.jar PatchCore runtime_src.class   corepatch/FileLicenseRuntime.class
+  cp build/com/YiYi/license/core/StubClaims.class override/com/YiYi/license/core/
+  cp corepatch/x190f769c4892f2f6c243.class        override/com/YiYi/license/core/
+  cp corepatch/FileLicenseRuntime.class           override/com/YiYi/license/core/
+  ls -la override/com/YiYi/license/core/
+'
+
+cp stub/com/YiYi/license/core/LicenseVerifier.class work/override/com/YiYi/license/core/
+
+echo "== 4/5 注入内层 jar（内层 jar 强制 ZIP_STORED）"
+# 注意：目标文件不存在时 docker 会把 -v 的源当成目录建出来，所以挂目录再改名
+docker run --rm \
+  -v "$SRC_ABS:/in/app.jar:ro" \
+  -v "$OUT_DIR:/out" \
+  -v "$PWD/work:/w" \
+  -v "$PWD/patch_jar2.py:/patch_jar2.py:ro" \
+  "$PY_IMAGE" python3 /patch_jar2.py /in/app.jar /out/app.jar /w/override
+mv -f "$OUT_DIR/app.jar" "$OUT"
+
+echo "== 5/5 结构校验（应只有内层 license jar 变化）"
+docker run --rm \
+  -v "$SRC_ABS:/in/app.jar:ro" \
+  -v "$OUT_DIR:/out:ro" \
+  -v "$PWD/verify_patch.py:/verify_patch.py:ro" \
+  -v "$PWD/work:/w:ro" \
+  "$PY_IMAGE" python3 /verify_patch.py /in/app.jar "/out/$(basename "$OUT")" \
+      /w/override/com/YiYi/license/core/LicenseVerifier.class > "$OUT_DIR/verify.json"
+
+# 不依赖宿主机 python3：直接 grep 关键字段
+grep -E '"(check|pass)"|"orig_count"|"patched_count"|"compress_method_changes"' \
+  "$OUT_DIR/verify.json" | head -30
+if grep -q '"pass": false' "$OUT_DIR/verify.json"; then
+  echo "!! 结构校验有失败项，见 $OUT_DIR/verify.json" >&2
+  exit 1
+fi
+echo "   结构校验通过"
+
+echo
+echo "== 完成: $OUT"
+echo "   部署见 README.md / 部署教程.md"
