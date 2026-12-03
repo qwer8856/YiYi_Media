@@ -117,17 +117,50 @@ prepare_files() {
 }
 
 # --------------------------------------------------------------------- 镜像
+# 拉镜像：3 次重试 + 可选镜像加速器兜底
+#   GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh      # 走加速器
+#   PULL_PLATFORM=linux/amd64 ./deploy.sh           # 强制平台（多架构清单解析失败时用）
+pull_image() {
+  local img="$1" try
+  [[ -n "${PULL_PLATFORM:-}" ]] && set -- "$img" "--platform=${PULL_PLATFORM}" || set -- "$img"
+  for try in 1 2 3; do
+    if docker pull -q "$@" >/dev/null 2>&1; then return 0; fi
+    warn "拉取失败（第 $try/3 次）: $img"
+    [[ $try -lt 3 ]] && sleep 8
+  done
+  if [[ -n "${GHCR_MIRROR:-}" ]]; then
+    local m="${GHCR_MIRROR%/}/${img#ghcr.io/}"
+    warn "改走加速器: $m"
+    if docker pull -q "$m" >/dev/null 2>&1; then
+      docker tag "$m" "$img" && { ok "加速器拉取成功并已重打 tag"; return 0; }
+    fi
+  fi
+  return 1
+}
+
 ensure_base_images() {
   say "3/6 确保 1203 基础镜像"
   for s in config user media gateway; do
     local img="ghcr.io/yiyi-product/yiyi-media-$s:$TAG"
-    if docker image inspect "$img" >/dev/null 2>&1; then ok "$img"; else
-      docker pull -q "$img" >/dev/null && ok "$img （已拉取）" || die "拉取失败: $img"
+    if docker image inspect "$img" >/dev/null 2>&1; then
+      ok "$img （本地已有）"
+    elif pull_image "$img"; then
+      ok "$img （已拉取）"
+    else
+      die "拉取失败: $img
+   网络不稳可重试，或走加速器：
+     GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh
+   单镜像手工拉：
+     for i in 1 2 3 4 5; do docker pull $img && break; sleep 10; done"
     fi
   done
   local fe="ghcr.io/yiyi-product/yiyi-media-frontend:$TAG"
-  if docker image inspect "$fe" >/dev/null 2>&1; then ok "$fe"; else
-    docker pull -q "$fe" >/dev/null && ok "$fe （已拉取）" || die "拉取失败: $fe"
+  if docker image inspect "$fe" >/dev/null 2>&1; then
+    ok "$fe （本地已有）"
+  elif pull_image "$fe"; then
+    ok "$fe （已拉取）"
+  else
+    die "拉取失败: $fe"
   fi
 }
 

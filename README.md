@@ -25,6 +25,23 @@ chmod +x deploy.sh fix-v2/build.sh
 
 跑完打印网页地址、初始化令牌、建管理员命令。
 
+### 拉镜像超时怎么办
+
+`ghcr.io` 在部分地区不稳（典型报错：`net/http: timeout awaiting response headers`）。脚本已内置 3 次重试，仍失败可走加速器：
+
+```bash
+GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh
+```
+
+手工拉单个镜像：
+
+```bash
+IMG=ghcr.io/yiyi-product/yiyi-media-gateway:2026.12.03-140711
+for i in 1 2 3 4 5; do docker pull "$IMG" && break; sleep 10; done
+```
+
+多架构清单解析失败时加 `PULL_PLATFORM=linux/amd64`。已拉取的镜像会被跳过，重跑 `./deploy.sh` 即可续上。
+
 | 项 | 要求 |
 |---|---|
 | 系统 | Linux x86_64（Ubuntu 22.04+ / Debian 12+） |
