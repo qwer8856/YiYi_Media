@@ -84,7 +84,11 @@ preflight() {
 
   local used=() p
   for p in $PORTS; do
-    if ss -ltn 2>/dev/null | grep -q ":$p " || netstat -ltn 2>/dev/null | grep -q ":$p "; then used+=("$p"); fi
+    # 用 here-string 而不是管道：pipefail 下 `ss | grep -q` 会因 grep 提前退出触发
+    # SIGPIPE，把「已匹配」误判成失败（shellcheck SC2337）。
+    if grep -q ":$p " <<<"$(ss -ltn 2>/dev/null || netstat -ltn 2>/dev/null || true)"; then
+      used+=("$p")
+    fi
   done
   [[ ${#used[@]} -eq 0 ]] && ok "端口 $PORTS 空闲" || warn "端口被占用: ${used[*]}（同机跑多角色时正常）"
 
@@ -140,14 +144,25 @@ EOF
   fi
 
   # 本机相关项（每次按实际值覆盖）
-  local profiles="$ROLE"
+  local profiles="$ROLE" dbhost
   [[ "$ROLE" == "all" ]] && profiles="control,user,media,edge"
+  # postgres/redis 只发布在 YIYI_INFRA_BIND_HOST（本机内网地址）上，
+  # 连 127.0.0.1 是连不通的——这也是官方 compose 里 ${YIYI_DB_HOST:-127.0.0.1}
+  # 默认值在 host 网络下不可用的原因。必须显式给出可达地址。
+  if [[ "$ROLE" == "control" || "$ROLE" == "all" ]]; then
+    dbhost="$SELF_IP"
+  else
+    [[ -n "$CONFIG_HOST" ]] || warn "非 control 角色建议传 --config-host <control-ip>，否则默认连 $SELF_IP"
+    dbhost="${CONFIG_HOST:-$SELF_IP}"
+  fi
   {
-    grep -v -E '^(YIYI_DEPLOY_ROLE|YIYI_ADVERTISE_HOST|YIYI_SERVER_HOST|YIYI_INFRA_BIND_HOST|COMPOSE_PROFILES|COMPOSE_FILE|YIYI_CONFIG_HOST|YIYI_USER_HOST|YIYI_IMAGE_PREFIX|YIYI_IMAGE_SUFFIX|YIYI_IMAGE_TAG)=' "$BASE/.env" || true
+    grep -v -E '^(YIYI_DEPLOY_ROLE|YIYI_ADVERTISE_HOST|YIYI_SERVER_HOST|YIYI_INFRA_BIND_HOST|YIYI_DB_HOST|YIYI_REDIS_HOST|COMPOSE_PROFILES|COMPOSE_FILE|YIYI_CONFIG_HOST|YIYI_USER_HOST|YIYI_IMAGE_PREFIX|YIYI_IMAGE_SUFFIX|YIYI_IMAGE_TAG)=' "$BASE/.env" || true
     echo "YIYI_DEPLOY_ROLE=$ROLE"
     echo "YIYI_SERVER_HOST=$SELF_IP"
     echo "YIYI_ADVERTISE_HOST=$SELF_IP"
     echo "YIYI_INFRA_BIND_HOST=$SELF_IP"
+    echo "YIYI_DB_HOST=$dbhost"
+    echo "YIYI_REDIS_HOST=$dbhost"
     echo "YIYI_CONFIG_HOST=${CONFIG_HOST:-$SELF_IP}"
     echo "YIYI_USER_HOST=${USER_HOST:-${CONFIG_HOST:-$SELF_IP}}"
     echo "COMPOSE_PROFILES=$profiles"
@@ -167,28 +182,50 @@ EOF
 prepare_files() {
   say "2/6 建目录与前置文件（角色 $ROLE）"
   local D="$BASE/data" L="$BASE/data/license"
-  mkdir -p "$BASE/files" "$D/logs" "$L/lease"
+  mkdir -p "$BASE/files" "$BASE/config" "$L/lease"
+
+  # 日志目录必须预先建好并交属主：Docker 会自动建，但建成 root:root 755，
+  # 而 config 以 uid 10001 运行，写不进去就会起不来。
+  local lg d
+  case "$ROLE" in
+    control) lg="config" ;;
+    user)    lg="user" ;;
+    media)   lg="media" ;;
+    edge)    lg="gateway" ;;
+    all)     lg="config user media gateway" ;;
+  esac
+  for d in $lg; do mkdir -p "$D/logs/$d"; done
+
   case "$ROLE" in
     control|all) mkdir -p "$D/postgres" "$D/redis" "$D/license/identity" "$D/config/uploads" ;;
-  esac
-  case "$ROLE" in
-    user|media|edge|all) mkdir -p "$D/license/sync-state" ;;
   esac
 
   [[ -f "$BASE/files/lease.jwt" ]] || printf 'eyJhbGciOiJFZERTQSJ9.ZHVtbXk.c2ln' > "$BASE/files/lease.jwt"
   [[ -f "$BASE/files/license-public.jwk" ]] || \
     printf '{"kty":"OKP","crv":"Ed25519","x":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}' > "$BASE/files/license-public.jwk"
+
+  # compose 挂的是 ./config/license-public.runtime.jwk（官方 v3 布局）。
+  # 这个文件不存在时 Docker 会把源路径建成**目录**，挂到
+  # /etc/yiyi/license-public.jwk 后 Files.isRegularFile() 为 false。
+  [[ -f "$BASE/config/license-public.runtime.jwk" ]] || \
+    cp "$BASE/files/license-public.jwk" "$BASE/config/license-public.runtime.jwk"
+
   [[ -f "$L/lease/lease.jwt" ]] || cp "$BASE/files/lease.jwt" "$L/lease/lease.jwt"
 
   if [[ $EUID -eq 0 ]]; then
     chown -R 10001:999 "$L" 2>/dev/null || chown -R 10001:10001 "$L"
-    chown 10001:999 "$BASE/files/license-public.jwk" 2>/dev/null || true
+    chown -R 10001:999 "$D/logs" 2>/dev/null || chown -R 10001:10001 "$D/logs"
+    chown -R 10001:999 "$D/config/uploads" 2>/dev/null || true
+    chown 10001:999 "$BASE/config/license-public.runtime.jwk" 2>/dev/null || true
   else
     warn "非 root：若状态报「许可证租约文件不存在」，执行 sudo chown -R 10001:999 $L"
   fi
   chmod 700 "$L/lease" 2>/dev/null || true
-  chmod 644 "$L/lease/lease.jwt" "$BASE/files/license-public.jwk"
+  chmod 644 "$L/lease/lease.jwt" "$BASE/config/license-public.runtime.jwk"
+
   ok "lease 目录 $(stat -c '%u:%g %a' "$L/lease" 2>/dev/null || echo '?')"
+  ok "日志目录 $D/logs/{$lg}"
+  ok "jwk $BASE/config/license-public.runtime.jwk"
 }
 
 pull_image() {
@@ -279,11 +316,11 @@ verify() {
   local r="" i
   for ((i = 1; i <= 60; i++)); do
     r=$(curl -s --max-time 5 "http://127.0.0.1:$port/api/license/status" 2>/dev/null || true)
-    echo "$r" | grep -q '"state"' && break
+    grep -q '"state"' <<<"$r" && break
     printf '.'; sleep 3
   done
   echo
-  if echo "$r" | grep -q '"state":"ACTIVE"'; then
+  if grep -q '"state":"ACTIVE"' <<<"$r"; then
     ok "$r"
   else
     warn "状态: ${r:-<无响应>}"

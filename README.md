@@ -143,23 +143,53 @@ curl -s -X POST http://<edge-ip>:18080/api/auth/setup/init \
 
 ---
 
-## 三个必须知道的点
+## 四个必须知道的点
 
 ### 1. 四台的密钥必须完全一致
 
-`YIYI_SERVICE_TOKEN` / `YIYI_NODE_TOKEN` / `YIYI_MFA_SECRET_KEY` / `YIYI_CREDENTIAL_MASTER_KEY` /
-`YIYI_LICENSE_CLUSTER_TOKEN` 有一台不一致，服务间鉴权就失败。所以用 `--import-env` 复用 control 的 `.env`。
+`YIYI_SERVICE_TOKEN` / `YIYI_NODE_TOKEN` / `YIYI_MFA_SECRET_KEY` /
+`YIYI_LICENSE_CLUSTER_TOKEN` 有一台不一致，服务间鉴权就失败。
+所以用 `--import-env` 复用 control 的 `.env`。
 
-### 2. postgres / redis 必须绑到内网地址
+（`YIYI_CREDENTIAL_MASTER_KEY` 在 v3 的 compose 里**不被引用**，只有 v2 用；保留仅为方便同一份 `.env` 迁移。）
 
-`user` / `media` / `edge` 要连 control 的数据库。`deploy.sh` 会把 `YIYI_INFRA_BIND_HOST`
-写成 control 的探测 IP，默认不是 `127.0.0.1`。防火墙要放通 `5432` / `6379`（仅内网）。
+### 2. postgres / redis 只发布在内网地址上，不能连 127.0.0.1
 
-### 3. license 目录属主
+compose 里是 `"${YIYI_INFRA_BIND_HOST}:5432:5432"` —— 只绑 `YIYI_INFRA_BIND_HOST`。
+而 4 个 Java 服务都用 `network_mode: host`，它们看到的 `127.0.0.1` 是宿主自己，
+那里**没有**监听 5432。
 
-`config` 以 `uid=10001(yiyi)` 运行。`data/license/lease` 归 root 且 `chmod 700` 会让它报
-`LICENSE_UNACTIVATED 许可证租约文件不存在`。`deploy.sh` 已自动
-`chown -R 10001:999 data/license`。
+官方 compose 的默认值 `${YIYI_DB_HOST:-127.0.0.1}` 在 host 网络下不可用，
+所以 `deploy.sh` 会显式写入：
+
+```
+control/all : YIYI_DB_HOST = YIYI_REDIS_HOST = 本机地址
+其它角色    : YIYI_DB_HOST = YIYI_REDIS_HOST = --config-host 的值
+```
+
+防火墙需放通 `5432` / `6379`（仅内网）。
+
+### 3. compose 依赖两个 postgres 辅助文件
+
+`compose.yaml` 里 postgres 服务的：
+
+```yaml
+entrypoint: ["bash", "/yiyi/postgres-autotune.sh"]
+volumes:
+  - ./postgres-init.sql:/docker-entrypoint-initdb.d/00-init-yiyi.sql:ro
+  - ./postgres-autotune.sh:/yiyi/postgres-autotune.sh:ro
+```
+
+这两个文件**必须存在**。缺了 Docker 会把不存在的源路径建成**目录**，
+然后 `bash <目录>` 直接失败 —— postgres 容器根本起不来，整套部署挂掉。
+本分支已内置（`postgres-init.sql` 建四个库，`postgres-autotune.sh` 按机器内存/CPU 调参）。
+
+### 4. license 目录属主
+
+`config` 以 `uid=10001(yiyi)` 运行（其余三个是 root）。`data/license/lease` 归 root 且
+`chmod 700` 会让它报 `LICENSE_UNACTIVATED 许可证租约文件不存在`。
+`deploy.sh` 会 `chown -R 10001:999 data/license`，同时把 `data/logs/*` 和
+`data/config/uploads` 也交出去（否则 config 写不了日志）。
 
 ---
 
@@ -169,7 +199,10 @@ curl -s -X POST http://<edge-ip>:18080/api/auth/setup/init \
 .
 ├── deploy.sh             按角色部署（--role control|user|media|edge|all）
 ├── compose.yaml          官方 v3 拓扑 + 补丁镜像 + 桩 agent
-├── pg-init.sql           建四个业务库
+├── postgres-init.sql     建四个业务库（compose 挂载，必须存在）
+├── postgres-autotune.sh  postgres 按机器自动调参（compose 的 entrypoint，必须存在）
+├── config/
+│   └── license-public.runtime.jwk  占位公钥（compose 挂载）
 ├── .env.example          变量样例
 ├── agent-stub/agent.py   桩 license-agent / license-sync
 ├── files/                占位 lease.jwt / license-public.jwk
@@ -184,9 +217,14 @@ curl -s -X POST http://<edge-ip>:18080/api/auth/setup/init \
 | 项 | 状态 |
 |---|---|
 | 四个 jar 的补丁 | ✅ 与 v2 **同一批 jar**，已在真实 1203 栈上验证（状态 ACTIVE、建节点 200、`/v1/proof` 0 次） |
-| `docker compose config` 四角色渲染 | ✅ `control` → config+pg+redis+agent；`user`/`media`/`edge` 各自正确 |
+| compose 引用的本地文件 | ✅ 4 个全部存在（`agent-stub/agent.py`、`config/license-public.runtime.jwk`、`postgres-init.sql`、`postgres-autotune.sh`） |
+| `docker compose config` 五角色渲染 | ✅ control→config+pg+redis+agent；user→user；media→media；edge→frontend+gateway；all→8 服务 |
+| 环境变量对账 | ✅ compose 引用的 28 个变量：必填的由 `deploy.sh` 写入，可选的 compose 侧都有 `:-` 默认 |
+| 镜像内原生库路径 | ✅ `/opt/yiyi/lib/libyiyi_license_native.so` 四个镜像都在，与 `YIYI_LICENSE_NATIVE_LIBRARY` 一致 |
+| 健康检查工具 | ✅ 四个服务镜像都有 curl + wget；frontend 有 wget |
+| 服务运行身份 | ✅ config=`uid 10001`，user/media/gateway=root（与 chown 策略一致） |
 | `deploy.sh` 静态检查 | ✅ `bash -n` 通过、`shellcheck -S warning` 0 告警 |
-| **v3 多主机运行时** | ⚠️ **未在本机验证**（Windows Docker Desktop 无 host 网络、也没有多台主机）。首次真机部署请先 `--role all` 单机跑通，再拆多机 |
+| **v3 多主机运行时** | ⚠️ **未实测**（Windows Docker Desktop 无 host 网络、也没有多台主机）。首次真机部署请先 `--role all` 单机跑通，再拆多机 |
 
 ---
 
