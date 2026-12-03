@@ -53,6 +53,34 @@ for i in 1 2 3 4 5; do docker pull "$IMG" && break; sleep 10; done
 
 ---
 
+## 单机版（v1-standalone）
+
+官方仓库 `YiYi-media-deploy` 的 **`main` 分支**是单机版：一个聚合镜像
+`yiyi-media-standalone`（内置 8 个服务）+ postgres + redis。
+
+**这套补丁同样适用**，而且不需要另做一份：
+
+```bash
+git clone -b main https://github.com/YiYi-Product/YiYi-media-deploy.git /opt/yiyi_media
+cd /opt/yiyi_media && cp .env.example .env && sudo ./install.sh
+
+cd ~/YiYi_Media/v1-standalone
+sudo ./deploy-standalone.sh /opt/yiyi_media
+```
+
+细节见 [`v1-standalone/README.md`](v1-standalone/README.md)。要点：
+
+- 单机版 `/opt/yiyi/services/` 下 config/gateway/media/user 四个 jar 与 v2 **逐字节相同**，
+  `fix-v2/out/*.jar` 一套通用
+- `storage.jar` **不参与授权判定**，原样保留
+- `StubClaims` 按容器环境变量 `YIYI_DEPLOYMENT_MODE` 决定 edition——
+  `STANDALONE` 走单机版，`DISTRIBUTED`（或不设）走分布式
+
+实测：`edition=STANDALONE`、`editionMatchesDeployment=true`、`embeddedNodes=true`，
+内置 `node-local-storage` / `node-local-play-agent` 均 `EMBEDDED + ONLINE`。
+
+---
+
 ## 仓库结构
 
 ```
@@ -73,6 +101,7 @@ for i in 1 2 3 4 5; do docker pull "$IMG" && break; sleep 10; done
 │   ├── src/                  PatchCore.java / StubClaims.java
 │   └── stub/                 LicenseVerifier 桩
 ├── .localtest/               本机 Windows 验证用（bridge + 3808x 端口）
+├── v1-standalone/            单机版补丁（Dockerfile + 一键脚本 + 说明）
 └── docs/
     ├── 部署教程.md            完整部署教程（15 节）
     ├── 从-11.29-升级到-1203.md 旧部署升级指南
