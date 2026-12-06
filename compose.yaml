@@ -7,7 +7,7 @@ name: yiyi
 # 不依赖官方 install.sh / 官方 compose，直接用本仓库的 deploy.sh 起。
 #
 # 镜像：ghcr.io/yiyi-product/yiyi-media-standalone:${YIYI_IMAGE_TAG}
-#       由 deploy.sh 打成 yiyi-free/standalone:1206（替换 4 个 jar）
+#       由 deploy.sh 打成 gongjuren8856/standalone:1206（替换 4 个 jar）
 # ─────────────────────────────────────────────────────────────────────────────
 
 x-yiyi-license-env: &yiyi-license-env
@@ -20,7 +20,7 @@ x-yiyi-license-env: &yiyi-license-env
 
 services:
   yiyi-media:
-    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/standalone:${YIYI_IMAGE_SUFFIX:-1206}
+    image: ${YIYI_IMAGE_PREFIX:-gongjuren8856}/standalone:${YIYI_IMAGE_SUFFIX:-1206}
     container_name: YiYi-media
     restart: unless-stopped
     depends_on:
