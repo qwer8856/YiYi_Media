@@ -108,7 +108,7 @@ services:
       - ./agent-stub/agent.py:/agent.py:ro
   config:
     profiles: ["control"]
-    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/config:${YIYI_IMAGE_SUFFIX:-1206}
+    image: ${YIYI_IMAGE_PREFIX:-gongjuren8856}/config:${YIYI_IMAGE_SUFFIX:-1206}
     restart: unless-stopped
     network_mode: host
     environment:
@@ -149,7 +149,7 @@ services:
 
   user:
     profiles: ["user"]
-    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/user:${YIYI_IMAGE_SUFFIX:-1206}
+    image: ${YIYI_IMAGE_PREFIX:-gongjuren8856}/user:${YIYI_IMAGE_SUFFIX:-1206}
     restart: unless-stopped
     network_mode: host
     environment:
@@ -195,7 +195,7 @@ services:
 
   media:
     profiles: ["media"]
-    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/media:${YIYI_IMAGE_SUFFIX:-1206}
+    image: ${YIYI_IMAGE_PREFIX:-gongjuren8856}/media:${YIYI_IMAGE_SUFFIX:-1206}
     restart: unless-stopped
     network_mode: host
     environment:
@@ -231,7 +231,7 @@ services:
 
   gateway:
     profiles: ["edge"]
-    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/gateway:${YIYI_IMAGE_SUFFIX:-1206}
+    image: ${YIYI_IMAGE_PREFIX:-gongjuren8856}/gateway:${YIYI_IMAGE_SUFFIX:-1206}
     restart: unless-stopped
     network_mode: host
     environment:
@@ -264,7 +264,7 @@ services:
 
   frontend:
     profiles: ["edge"]
-    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/frontend:${YIYI_IMAGE_SUFFIX:-1206}
+    image: ${YIYI_IMAGE_PREFIX:-gongjuren8856}/frontend:${YIYI_IMAGE_SUFFIX:-1206}
     restart: unless-stopped
     network_mode: host
     healthcheck:

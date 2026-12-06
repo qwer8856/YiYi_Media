@@ -75,9 +75,9 @@ if [[ "$CMD" == "load" ]]; then LOADDIR="${1:-}"; [[ -n "$LOADDIR" ]] || { print
 
 OFFICIAL="ghcr.io/yiyi-product"
 
-# 补丁镜像前缀：默认 yiyi-free，--registry 换成自己的仓库；已有 .env 优先沿用
+# 补丁镜像前缀：默认 gongjuren8856，--registry 换成自己的仓库；已有 .env 优先沿用
 OUT_PREFIX="${REGISTRY:-$(env_get YIYI_IMAGE_PREFIX)}"
-[[ -n "$OUT_PREFIX" ]] || OUT_PREFIX="yiyi-free"
+[[ -n "$OUT_PREFIX" ]] || OUT_PREFIX="gongjuren8856"
 IMG_SUFFIX="$(env_get YIYI_IMAGE_SUFFIX)"
 [[ -n "$IMG_SUFFIX" ]] || IMG_SUFFIX="1206"
 
