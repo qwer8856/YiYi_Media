@@ -267,3 +267,25 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock alpine/git true   #
 ## 免责
 
 仅供自有部署的兼容性研究与运维使用。使用前请确认你对该部署拥有合法授权。
+---
+
+## 关于镜像来源
+
+| 形态 | 默认镜像前缀 | 说明 |
+|---|---|---|
+| v2 分布式（本分支 `main`） | `gongjuren8856` | 5 个应用镜像已推到 Docker Hub，`./deploy.sh up` 直接拉 |
+| v1 单机版 | `yiyi-free` | **本地构建**，因为 `standalone:1206` 有 2.7 GB，国内网络推 Hub 反复失败 |
+| v3 多机 | `gongjuren8856` | 用的是和 v2 同一批镜像 |
+
+v1 想用 Hub 镜像的话，等有稳定上行带宽时自行推：
+
+```bash
+docker tag yiyi-free/standalone:1206 gongjuren8856/standalone:1206
+docker push gongjuren8856/standalone:1206        # 建议在海外机器上推
+```
+
+或者在本机构建后直接起（默认就是这样）：
+
+```bash
+./deploy.sh up --no-build
+```
