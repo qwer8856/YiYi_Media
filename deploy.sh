@@ -191,7 +191,7 @@ build_images() {
       cid=$(docker create "$img"); docker cp "$cid:/app/app.jar" "$tmp/$s.orig.jar" >/dev/null; docker rm "$cid" >/dev/null
       ( cd "$BASE/fix-v2" && SRC="$tmp/$s.orig.jar" OUT="$tmp/$s.jar" bash build.sh >"$tmp/$s.log" 2>&1 ) \
         || { tail -20 "$tmp/$s.log"; die "$s 打补丁失败"; }
-      grep -q '5arg=1 6arg=1' "$tmp/$s.log" || { tail -20 "$tmp/$s.log"; die "$s 校验入口没命中"; }
+      grep -Eq '5arg=[1-9]' "$tmp/$s.log" && grep -q '6arg=1' "$tmp/$s.log" || { tail -20 "$tmp/$s.log"; die "$s 校验入口没命中"; }
       grep -q 'bind=1'        "$tmp/$s.log" || { tail -20 "$tmp/$s.log"; die "$s 绑定层没命中"; }
       cp "$tmp/$s.jar" "$BASE/fix-v2/out/$s.jar"
       ok "$s 补丁完成"

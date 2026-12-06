@@ -7,7 +7,7 @@
 override 目录按内层 jar 的路径镜像放置 .class：
     <override>/com/YiYi/license/core/LicenseVerifier.class
     <override>/com/YiYi/license/core/StubClaims.class
-    <override>/com/YiYi/license/core/x190f769c4892f2f6c243.class
+    <override>/com/YiYi/license/core/xa54b03725f00f0195ad1.class
 
 与 v1 的区别：
   * 支持多类替换 + 新增类（不只是替换既有条目）
