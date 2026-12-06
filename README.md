@@ -245,3 +245,15 @@ tar czf app-$(date +%F).tar.gz .env data/config/uploads data/license
 ## 免责
 
 仅供自有部署的兼容性研究与运维使用。使用前请确认你对该部署拥有合法授权。
+---
+
+## 同步官方新版本
+
+官方发新 tag（如 `2026.12.06-191922`）时，按 [`docs/同步新版本检查单.md`](docs/同步新版本检查单.md) 走。
+
+**每次同步必须实测：v2（分布式）+ 单机版。v3 多机只做静态校验（compose 渲染），不要求实跑。**
+
+要点：
+- 校验器类名会随版本重新混淆（1203 是 `x190f769c…`，1206 是 `xa54b03725f00f0195ad1`），`PatchCore` 按方法描述符匹配
+- `LicenseClaims` 的构造参数个数会变（1206 多一个 `RuntimeSyncProfile`），改 `StubClaims`
+- `fix-v2/build.sh` / `patch_jar2.py` 里的类名和断言必须同步改，否则 `--rebuild` 会崩
