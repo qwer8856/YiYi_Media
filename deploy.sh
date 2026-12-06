@@ -15,7 +15,7 @@
 #   --ip <本机内网IP>   工作节点要访问的地址（默认自动探测）
 #   --rebuild           不用 out/ 里的成品 jar，改用 build.sh 对当前 tag 重打补丁
 #   --registry <前缀>   补丁镜像改用自己的仓库/前缀，例如 registry.example.com/yiyi
-#                       （默认 yiyi-free，等价于 .env 里的 YIYI_IMAGE_PREFIX）
+#                       （默认 gongjuren8856，等价于 .env 里的 YIYI_IMAGE_PREFIX）
 #   --no-build          不构建补丁镜像，直接用本地已有的（配合 save/load 离线部署）
 #
 # 依赖：docker（含 compose v2）、curl、tar；--rebuild 另需能拉 eclipse-temurin / python 镜像
@@ -65,10 +65,10 @@ env_get() {
   sed -n "s/^$1=//p" "$BASE/.env" 2>/dev/null | head -1
 }
 
-# 补丁镜像的前缀：默认 yiyi-free，可用 --registry 换成自己的仓库。
+# 补丁镜像的前缀：默认 gongjuren8856，可用 --registry 换成自己的仓库。
 # 已有 .env 时优先沿用里面的值，避免 save/load 与实际部署对不上。
 IMG="${REGISTRY:-$(env_get YIYI_IMAGE_PREFIX)}"
-[[ -n "$IMG" ]] || IMG="yiyi-free"
+[[ -n "$IMG" ]] || IMG="gongjuren8856"
 IMG_SUFFIX="$(env_get YIYI_IMAGE_SUFFIX)"
 [[ -n "$IMG_SUFFIX" ]] || IMG_SUFFIX="1206"
 OFFICIAL="ghcr.io/yiyi-product"

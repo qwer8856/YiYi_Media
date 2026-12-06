@@ -14,7 +14,7 @@ cd "$(dirname "$0")"
 
 JARDIR="${JARDIR:-$PWD/out}"
 TAG="${TAG:-2026.12.06-191922}"
-PREFIX="${PREFIX:-yiyi-free}"
+PREFIX="${PREFIX:-gongjuren8856}"
 SERVICES="${SERVICES:-config user media gateway}"
 
 say() { printf '\n\033[36m== %s\033[0m\n' "$*"; }
@@ -85,6 +85,6 @@ YAML
 
 注意：
   * pull_policy: never 是为了让「镜像没建好」立刻报 No such image，
-    而不是去 Docker Hub 拉 yiyi-free/xxx（那个仓库不存在，会报 pull access denied）
+    而不是去 Docker Hub 拉 gongjuren8856/xxx（那个仓库不存在，会报 pull access denied）
   * 必须带 --no-build，否则 compose 会按 docker-compose.yml 的 build: 段重建
 EOF
