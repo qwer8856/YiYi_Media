@@ -32,6 +32,8 @@ REGISTRY=""
 INFRA_ON_REG=0
 SAVEDIR=""
 LOADDIR=""
+WITH_INFRA=0
+PRUNE_OLD=0
 CMD="all"
 
 while [[ $# -gt 0 ]]; do
@@ -45,6 +47,9 @@ while [[ $# -gt 0 ]]; do
     --no-build)  NOBUILD=1; shift ;;
     --registry)  REGISTRY="${2%/}"; shift 2 ;;
     --registry-all) REGISTRY="${2%/}"; INFRA_ON_REG=1; shift 2 ;;
+    --with-infra) WITH_INFRA=1; shift ;;
+    --prune-old)  PRUNE_OLD=1; shift ;;
+    push)         CMD="push"; shift ;;
     save)        CMD="save"; shift ;;
     load)        CMD="load"; shift ;;
     images|up|verify|down|reset|all) CMD="$1"; shift ;;
@@ -352,6 +357,48 @@ cmd_reset() {
 # ----------------------------------------------------------- 离线包 save / load
 # 导出「跑起来需要的最小集合」：补丁镜像 1 个 + 基础镜像 2 个。
 # 不含官方 ghcr 原镜像——目标机用 --no-build 起，用不到。
+# ---------------------------------------------------------------- 推送 / 清理
+cmd_push() {
+  say "推送镜像到 $OUT_PREFIX"
+  local list="$PATCHED"
+  [[ "${WITH_INFRA:-0}" == "1" ]] && list="$list $INFRA_IMAGES"
+
+  local i missing=0
+  for i in $list; do
+    docker image inspect "$i" >/dev/null 2>&1 || { warn "本地没有 $i"; missing=1; }
+  done
+  [[ $missing -eq 0 ]] || die "镜像不全，先跑 ./deploy.sh images --registry $OUT_PREFIX"
+
+  for i in $list; do
+    if docker push -q "$i" >/dev/null 2>&1; then ok "pushed $i"
+    else die "push 失败: $i（私有仓库请先 docker login）"; fi
+  done
+
+  if [[ "${PRUNE_OLD:-0}" == "1" ]]; then
+    prune_old_images
+  else
+    warn "旧版本镜像仍在本地；清掉用：./deploy.sh push --prune-old"
+  fi
+}
+
+# 只保留当前版本的本地镜像
+prune_old_images() {
+  say "清理本地旧版本镜像（保留 :$IMG_SUFFIX）"
+  local line tag
+  docker images --format '{{.Repository}}:{{.Tag}}' \
+    | grep -E "^${OUT_PREFIX}/(config|user|media|gateway|frontend|standalone):" \
+    | tr -d '\r' \
+    | while read -r line; do
+        tag="${line##*:}"
+        [[ "$tag" == "$IMG_SUFFIX" ]] && continue
+        docker rmi "$line" >/dev/null 2>&1 && ok "已删 $line" || warn "删不掉 $line（可能被容器占用）"
+      done
+  ok "本地只剩 :$IMG_SUFFIX"
+  cat <<EOF
+
+远端仓库的旧 tag 也要删（Docker Hub / Harbor / GHCR 各有界面或 API）。
+EOF
+}
 image_list() {
   printf '%s\n' $INFRA_IMAGES "$PATCHED"
 }
@@ -410,4 +457,5 @@ case "$CMD" in
   reset)  cmd_reset ;;
   save)   cmd_save ;;
   load)   preflight; cmd_load ;;
+  push)   preflight; gen_env; cmd_push ;;
 esac
