@@ -1,6 +1,6 @@
 # fix-v2 —— 1203 授权补丁的修正版
 
-针对 `ghcr.io/yiyi-product/yiyi-media-*:2026.12.03-140711`（Spring Boot **4.0.8** / Java **21**）。
+针对 `ghcr.io/yiyi-product/yiyi-media-*:2026.12.06-191922`（Spring Boot **4.0.8** / Java **21**）。
 本目录是原 `1203 授权补丁包` 的**修正版**：原补丁能改出 `state=ACTIVE`，但改不动「加节点」那条路。
 本版把两条路都堵上。
 
@@ -8,7 +8,7 @@
 
 ## 0. 真机验证结论（2026-12-03，真实 1203 镜像栈）
 
-在 `ghcr.io/yiyi-product/yiyi-media-*:2026.12.03-140711` 四镜像 + postgres16 + redis7 + 桩 license-agent
+在 `ghcr.io/yiyi-product/yiyi-media-*:2026.12.06-191922` 四镜像 + postgres16 + redis7 + 桩 license-agent
 组成的 compose 栈上跑通（镜像内真 `libyiyi_license_native.so`）：
 
 | 项 | 原版补丁 v1 | 本修正版 |
@@ -145,7 +145,7 @@ checks: 5/5 pass
 
 ```bash
 for s in config user media gateway; do
-  img="ghcr.io/yiyi-product/yiyi-media-$s:2026.12.03-140711"
+  img="ghcr.io/yiyi-product/yiyi-media-$s:2026.12.06-191922"
   docker pull -q "$img"
   docker run --rm --entrypoint sh "$img" -c 'ls /opt/yiyi/services/*.jar /app/app.jar 2>/dev/null'
 done

@@ -70,7 +70,7 @@ services:
       - ${YIYI_BASE}/agent-stub/agent.py:/agent.py:ro
 
   config:
-    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/config:${YIYI_IMAGE_SUFFIX:-1203}
+    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/config:${YIYI_IMAGE_SUFFIX:-1206}
     container_name: yiyi-config
     restart: unless-stopped
     network_mode: host
@@ -95,7 +95,7 @@ services:
       redis:    { condition: service_healthy }
 
   user:
-    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/user:${YIYI_IMAGE_SUFFIX:-1203}
+    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/user:${YIYI_IMAGE_SUFFIX:-1206}
     container_name: yiyi-user
     restart: unless-stopped
     network_mode: host
@@ -120,7 +120,7 @@ services:
       redis:    { condition: service_healthy }
 
   media:
-    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/media:${YIYI_IMAGE_SUFFIX:-1203}
+    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/media:${YIYI_IMAGE_SUFFIX:-1206}
     container_name: yiyi-media
     restart: unless-stopped
     network_mode: host
@@ -143,7 +143,7 @@ services:
       postgres: { condition: service_healthy }
 
   gateway:
-    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/gateway:${YIYI_IMAGE_SUFFIX:-1203}
+    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/gateway:${YIYI_IMAGE_SUFFIX:-1206}
     container_name: yiyi-gateway
     restart: unless-stopped
     network_mode: host
@@ -163,7 +163,7 @@ services:
       user:   { condition: service_started }
 
   frontend:
-    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/frontend:${YIYI_IMAGE_SUFFIX:-1203}
+    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/frontend:${YIYI_IMAGE_SUFFIX:-1206}
     container_name: yiyi-frontend
     restart: unless-stopped
     network_mode: host

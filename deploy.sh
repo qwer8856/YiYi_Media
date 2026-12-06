@@ -9,7 +9,7 @@
 #
 # 可选参数：
 #   --dir <路径>        部署根目录（默认本脚本所在目录）
-#   --tag <镜像tag>     默认 2026.12.03-140711
+#   --tag <镜像tag>     默认 2026.12.06-191922
 #   --ip <本机内网IP>   工作节点要访问的地址（默认自动探测）
 #   --rebuild           不用 out/ 里的成品 jar，改用 build.sh 对当前 tag 重打补丁
 #
@@ -19,7 +19,7 @@ set -euo pipefail
 VERSION="2026-12-03.1"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE="$HERE"
-TAG="2026.12.03-140711"
+TAG="2026.12.06-191922"
 ADVERTISE_IP=""
 REBUILD=0
 CMD="all"
@@ -61,7 +61,7 @@ preflight() {
 
   local used=()
   for p in 18080 18082 18083 18085 18086 18088 5432 6379; do
-    if ss -ltn 2>/dev/null | grep -q ":$p " || netstat -ltn 2>/dev/null | grep -q ":$p "; then used+=("$p"); fi
+    if grep -q ":$p " <<<"$(ss -ltn 2>/dev/null || netstat -ltn 2>/dev/null || true)"; then used+=("$p"); fi
   done
   if [[ ${#used[@]} -gt 0 ]]; then
     die "端口被占用: ${used[*]}  —— 先腾出来，或改 compose.yaml 里的端口"
@@ -96,7 +96,7 @@ YIYI_MFA_SECRET_KEY=$(rand_b64_32)
 YIYI_CREDENTIAL_MASTER_KEY=$(rand_b64_32)
 
 YIYI_IMAGE_PREFIX=yiyi-free
-YIYI_IMAGE_SUFFIX=1203
+YIYI_IMAGE_SUFFIX=1206
 YIYI_BASE_TAG=$TAG
 EOF
   chmod 600 "$BASE/.env"
@@ -215,18 +215,18 @@ build_images() {
     else
       printf 'FROM %s\nUSER root\nCOPY app.jar /app/app.jar\n' "$img" > "$ctx/Dockerfile"
     fi
-    docker build -q -t "yiyi-free/$s:1203" -f "$ctx/Dockerfile" "$ctx" >/dev/null
+    docker build -q -t "yiyi-free/$s:1206" -f "$ctx/Dockerfile" "$ctx" >/dev/null
     local h1 h2
     h1=$(sha256sum "$BASE/fix-v2/out/$s.jar" | cut -d' ' -f1)
-    h2=$(docker run --rm --entrypoint sh "yiyi-free/$s:1203" -c 'sha256sum /app/app.jar' | cut -d' ' -f1)
+    h2=$(docker run --rm --entrypoint sh "yiyi-free/$s:1206" -c 'sha256sum /app/app.jar' | cut -d' ' -f1)
     [[ "$h1" == "$h2" ]] || die "$s 镜像内 jar 与预期不符"
-    ok "yiyi-free/$s:1203"
+    ok "yiyi-free/$s:1206"
   done
   rm -rf "$ctx"
 
   # 前端：1203 官方 nginx 反代写死 127.0.0.1:18086，本方案是 host 网络，正好对上
-  docker tag "ghcr.io/yiyi-product/yiyi-media-frontend:$TAG" "yiyi-free/frontend:1203"
-  ok "yiyi-free/frontend:1203（官方镜像改 tag，host 网络下不需改写 nginx）"
+  docker tag "ghcr.io/yiyi-product/yiyi-media-frontend:$TAG" "yiyi-free/frontend:1206"
+  ok "yiyi-free/frontend:1206（官方镜像改 tag，host 网络下不需改写 nginx）"
 }
 
 # ---------------------------------------------------------------------- 起
@@ -234,8 +234,8 @@ bring_up() {
   say "5/6 启动"
   DC pull --ignore-buildable 2>/dev/null || true
   local missing=0
-  for img in yiyi-free/config:1203 yiyi-free/user:1203 yiyi-free/media:1203 \
-             yiyi-free/gateway:1203 yiyi-free/frontend:1203; do
+  for img in yiyi-free/config:1206 yiyi-free/user:1206 yiyi-free/media:1206 \
+             yiyi-free/gateway:1206 yiyi-free/frontend:1206; do
     docker image inspect "$img" >/dev/null 2>&1 || { warn "缺镜像 $img"; missing=1; }
   done
   [[ $missing -eq 0 ]] || die "镜像不全，先跑 ./deploy.sh images"
@@ -247,7 +247,7 @@ bring_up() {
     printf '   %-6s ' "$p"
     got=0
     for ((i = 1; i <= 60; i++)); do
-      if curl -s --max-time 3 "http://127.0.0.1:$p/api/license/status" 2>/dev/null | grep -q '"state"'; then
+      if grep -q '"state"' <<<"$(curl -s --max-time 3 "http://127.0.0.1:$p/api/license/status" 2>/dev/null || true)"; then
         got=1; break
       fi
       printf '.'; sleep 3
@@ -267,11 +267,11 @@ verify() {
     r=""
     for ((i = 1; i <= 20; i++)); do
       r=$(curl -s --max-time 5 "http://127.0.0.1:$p/api/license/status" 2>/dev/null || true)
-      echo "$r" | grep -q '"state"' && break
+      grep -q '"state"' <<<"$r" && break
       sleep 3
     done
     echo "${r:0:150}"
-    echo "$r" | grep -q '"state":"ACTIVE"' || bad=1
+    grep -q '"state":"ACTIVE"' <<<"$r" || bad=1
   done
   [[ $bad -eq 0 ]] && ok "四个服务全部 ACTIVE" || die "有服务不是 ACTIVE，见上"
 

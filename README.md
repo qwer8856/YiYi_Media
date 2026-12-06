@@ -1,6 +1,6 @@
 # YiYi Media v2 分布式 —— 1203 授权绕过补丁 + 全新部署包
 
-面向 `ghcr.io/yiyi-product/yiyi-media-*:2026.12.03-140711`（Spring Boot 4.0.8 / Java 21）。
+面向 `ghcr.io/yiyi-product/yiyi-media-*:2026.12.06-191922`（Spring Boot 4.0.8 / Java 21）。
 一条命令把这套分布式控制面装起来，或把已有的旧版本升上来。
 
 > 本仓库只做两件事：**给 1203 的四个 Java 服务打补丁**、**用补丁镜像起一套完整栈**。
@@ -36,7 +36,7 @@ GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh
 手工拉单个镜像：
 
 ```bash
-IMG=ghcr.io/yiyi-product/yiyi-media-gateway:2026.12.03-140711
+IMG=ghcr.io/yiyi-product/yiyi-media-gateway:2026.12.06-191922
 for i in 1 2 3 4 5; do docker pull "$IMG" && break; sleep 10; done
 ```
 
@@ -112,23 +112,32 @@ files/                   占位 lease.jwt / license-public.jwk
 
 ## 补丁做了什么
 
-1203 的授权判定在 Java 层有三个入口，全部短路：
+1206 的授权判定在 Java 层有三个入口，全部短路：
 
 ```
-LicenseVerifier.verify(...)                         -> 桩，返回 ACTIVE/DISTRIBUTED
-x190f769c4892f2f6c243  5 参校验入口                  -> StubClaims.active(null)
-x190f769c4892f2f6c243  6 参校验入口（带 operation）   -> StubClaims.active(op)
-FileLicenseRuntime 的「本地代理持钥证明」绑定层       -> 恒等返回
+LicenseVerifier.verify(...)                      -> 桩，返回 ACTIVE
+xa54b03725f00f0195ad1  5 参校验入口（3 个重载）   -> StubClaims.active(null)
+xa54b03725f00f0195ad1  6 参校验入口（带 operation）-> StubClaims.active(op)
+FileLicenseRuntime 的「本地代理持钥证明」绑定层    -> 恒等返回
 ```
 
-改动落在内层 `BOOT-INF/lib/YiYi-license-core-*.jar` 的 4 个 class 上，外层 jar 其余 739 个条目原样保留，内层 jar 以 `ZIP_STORED` 写回。
+改动落在内层 `BOOT-INF/lib/YiYi-license-core-*.jar` 的 4 个 class 上（3 改 1 增），
+外层 jar 其余条目原样保留，内层 jar 以 `ZIP_STORED` 写回。
+
+> 版本说明：1203 里这个校验器类叫 `x190f769c4892f2f6c243`，1206 重新混淆成了
+> **`xa54b03725f00f0195ad1`**，而且 5 参入口有 3 个同描述符重载（混淆器把一堆方法改成同名）。
+> `PatchCore` 现在**只按方法描述符匹配、不看方法名**，所以换名不影响。
+>
+> 另一个 1206 的变化：`LicenseClaims` 多了一个 `RuntimeSyncProfile` 字段（运行时同步画像）。
+> `StubClaims` 显式给一个 `enabled=false` 的空画像而不是 `null`——
+> `RuntimeSyncProfile.isActiveAt()` 会先判 `enabled` 再解引用，给空画像可确保新的同步逻辑不会 NPE。
 
 ### 为什么要改四个地方
 
 | 入口 | 调用方 | 只改 `LicenseVerifier` 会怎样 |
 |---|---|---|
 | `verify(...)` 5 参 | `LicenseVerifier.verify` | ✅ 状态接口正常 |
-| `x190f…` 6 参 | `FileLicenseRuntime.require / requireNodeAllocation` | ❌ 加节点仍被拒 |
+| `xa54b03…` 6 参 | `FileLicenseRuntime.require / requireNodeAllocation` | ❌ 加节点仍被拒 |
 | `FileLicenseRuntime` 绑定层 | `withAgentBinding` | ❌ 读不到 agent 持钥证明 → `LICENSE_AGENT_BINDING_FAILED` |
 
 只改第一个是社区里流传的旧做法，症状是「界面显示 ACTIVE，但新增节点必失败」。
@@ -181,7 +190,7 @@ files/license-public.jwk                # 同上
 
 ## 换版本
 
-`fix-v2/out/*.jar` 只对 `2026.12.03-140711` 有效。换 tag：
+`fix-v2/out/*.jar` 只对 `2026.12.06-191922` 有效。换 tag：
 
 ```bash
 ./deploy.sh --tag <新tag> --rebuild

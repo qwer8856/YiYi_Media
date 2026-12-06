@@ -2,16 +2,19 @@ package com.YiYi.license.core;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Set;
 
 /**
- * 授权判定桩：不调用原生库，直接返回 ACTIVE / DISTRIBUTED。
+ * 授权判定桩：不调用原生库、不验签，直接返回 ACTIVE。
  *
  * 替换对象：BOOT-INF/lib/YiYi-license-core-*.jar 内的同名类。
  * 签名必须与原类一致：
  *   public static LicenseValidation verify(String, String, String, Instant, Duration)
- * 编译：
- *   javac -cp <原内层 jar> -d out LicenseVerifier.java
+ *
+ * 真正的构造逻辑在 StubClaims 里（edition 按 YIYI_DEPLOYMENT_MODE 决定），
+ * 这里只做转发，保证「替换 LicenseVerifier」和「改写内部校验入口」两条路
+ * 产出的 claims 完全一致。
+ *
+ * 编译（对目标版本的原始 jar）：javac -cp inner.jar -d out LicenseVerifier.java
  */
 public final class LicenseVerifier {
 
@@ -25,29 +28,6 @@ public final class LicenseVerifier {
                                            String product,
                                            Instant now,
                                            Duration grace) {
-        Instant t = (now != null) ? now : Instant.now();
-        Instant far = t.plusSeconds(86400L * 3650L);
-
-        LicenseClaims claims = new LicenseClaims(
-                "YiYi-license/v2",              // iss
-                "lic-local-v2-0001",            // sub / license_id
-                "yiyi-media",                   // product_key
-                "local",                        // customer_id
-                "dep-local-0001",               // deployment_id
-                "ACTIVE",                       // license_status
-                "DISTRIBUTED",                  // edition
-                Set.of("config", "user", "media", "gateway",
-                       "storage", "frontend", "license-agent", "play-agent"),
-                Set.of("*"),                    // features
-                2147483647,                     // max_storage_nodes
-                2147483647,                     // max_play_agent_nodes
-                t,                              // iat
-                t,                              // nbf
-                far,                            // exp
-                far,                            // grace_until
-                far,                            // license_not_after
-                1);                             // lease_version
-
-        return new LicenseValidation(LicenseState.ACTIVE, claims, "LICENSE_ACTIVE", "ok");
+        return StubClaims.active(null);
     }
 }
