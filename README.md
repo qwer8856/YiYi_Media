@@ -4,7 +4,7 @@
 的 `v3-multi-host` 分支把控制面按角色分散到多台机器，本分支把它的授权判定摘掉，
 并自带完整部署脚本。
 
-- 镜像：`ghcr.io/yiyi-product/yiyi-media-{config,user,media,gateway,frontend}:2026.12.03-140711`
+- 镜像：`ghcr.io/yiyi-product/yiyi-media-{config,user,media,gateway,frontend}:2026.12.06-191922`
 - 形态：四类角色，每类一台（也可四合一单机跑）
 - edition：`DISTRIBUTED`
 
@@ -72,7 +72,7 @@ sudo ./deploy.sh --role all
 --self-ip <地址>       本机对内地址（默认自动探测 hostname -I 第一个）
 --config-host <地址>   control 的地址（非 control 角色必填）
 --user-host <地址>     user 的地址
---tag <镜像tag>        默认 2026.12.03-140711
+--tag <镜像tag>        默认 2026.12.06-191922
 --rebuild              从官方镜像现取 jar 重打补丁
 GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh ...   # ghcr 拉不动时
 ```
@@ -83,12 +83,12 @@ GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh ...   # ghcr 拉不动时
 
 ## 补丁做了什么
 
-v3 的四个业务镜像与 v2 **完全相同**（同一个 `ghcr.io/yiyi-product/yiyi-media-<svc>:2026.12.03-140711`），
+v3 的四个业务镜像与 v2 **完全相同**（同一个 `ghcr.io/yiyi-product/yiyi-media-<svc>:2026.12.06-191922`），
 所以补丁逐字节复用到 4 个 jar 的内层 `BOOT-INF/lib/YiYi-license-core-0.0.1-SNAPSHOT.jar`：
 
 ```
 LicenseVerifier.class                沿用原类（它调用下面的 5 参入口）
-x190f769c4892f2f6c243.class          5 参 + 6 参两个校验入口 -> StubClaims.active(...)
+xa54b03725f00f0195ad1.class          5 参 + 6 参两个校验入口 -> StubClaims.active(...)
 FileLicenseRuntime.class             绑定层 x1fa3b(LicenseValidation,Instant) -> 恒等返回
 StubClaims.class                     新增，edition 读环境变量 YIYI_DEPLOYMENT_MODE
 ```
@@ -235,7 +235,7 @@ sudo ./deploy.sh --role <角色> down
 ```
 
 数据在 `data/`。回到官方镜像：把 `.env` 里 `YIYI_IMAGE_PREFIX` 改成 `ghcr.io/yiyi-product`、
-`YIYI_IMAGE_SUFFIX` 改成 `2026.12.03-140711`，再 `up`。
+`YIYI_IMAGE_SUFFIX` 改成 `2026.12.06-191922`，再 `up`。
 
 ---
 

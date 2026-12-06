@@ -8,7 +8,7 @@
 # 需要 docker，本机不需要 JDK / Python。
 # 改三类东西 + 新增一个类（都在内层 YiYi-license-core-*.jar 里）：
 #   1. LicenseVerifier.class                整体换成返回 ACTIVE 的桩
-#   2. x190f769c4892f2f6c243.class          5 参 + 6 参两个校验入口 -> StubClaims.active(...)
+#   2. xa54b03725f00f0195ad1.class          5 参 + 6 参两个校验入口 -> StubClaims.active(...)
 #   3. FileLicenseRuntime.class             绑定层 x1fa3b(LicenseValidation,Instant) -> 恒等返回
 #   4. StubClaims.class                     新增
 set -euo pipefail
@@ -44,7 +44,7 @@ inner = next(n for n in zf.namelist()
 open("/w/inner.jar", "wb").write(zf.read(inner))
 print("inner jar:", inner)
 zi = zipfile.ZipFile("/w/inner.jar")
-for cls, dst in (("x190f769c4892f2f6c243", "corepatch_src.class"),
+for cls, dst in (("xa54b03725f00f0195ad1", "corepatch_src.class"),
                  ("FileLicenseRuntime", "runtime_src.class")):
     open("/w/" + dst, "wb").write(zi.read("com/YiYi/license/core/%s.class" % cls))
     print("extracted", cls)
@@ -75,10 +75,10 @@ echo "== 3/5 改写校验入口 + 绑定层"
 docker run --rm -v "$PWD/work:/w" "$JDK_IMAGE" sh -c '
   set -e
   cd /w
-  java -cp build:spring-core.jar PatchCore corepatch_src.class corepatch/x190f769c4892f2f6c243.class
+  java -cp build:spring-core.jar PatchCore corepatch_src.class corepatch/xa54b03725f00f0195ad1.class
   java -cp build:spring-core.jar PatchCore runtime_src.class   corepatch/FileLicenseRuntime.class
   cp build/com/YiYi/license/core/StubClaims.class override/com/YiYi/license/core/
-  cp corepatch/x190f769c4892f2f6c243.class        override/com/YiYi/license/core/
+  cp corepatch/xa54b03725f00f0195ad1.class        override/com/YiYi/license/core/
   cp corepatch/FileLicenseRuntime.class           override/com/YiYi/license/core/
   ls -la override/com/YiYi/license/core/
 '

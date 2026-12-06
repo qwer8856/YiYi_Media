@@ -30,7 +30,7 @@ IMPORT_ENV=""
 SELF_IP=""
 CONFIG_HOST=""
 USER_HOST=""
-TAG="2026.12.03-140711"
+TAG="2026.12.06-191922"
 REBUILD=0
 CMD="all"
 
@@ -141,7 +141,7 @@ YIYI_CREDENTIAL_MASTER_KEY=$(rand_b64_32)
 YIYI_LICENSE_SERVER_URL=https://license.invalid.example
 YIYI_IMAGE_TAG=$TAG
 YIYI_IMAGE_PREFIX=yiyi-free
-YIYI_IMAGE_SUFFIX=1203
+YIYI_IMAGE_SUFFIX=1206
 EOF
     ok ".env 已生成"
   fi
@@ -171,7 +171,7 @@ EOF
     echo "COMPOSE_PROFILES=$profiles"
     echo "COMPOSE_FILE=compose.yaml"
     echo "YIYI_IMAGE_PREFIX=yiyi-free"
-    echo "YIYI_IMAGE_SUFFIX=1203"
+    echo "YIYI_IMAGE_SUFFIX=1206"
     echo "YIYI_IMAGE_TAG=$TAG"
   } > "$BASE/.env.tmp"
   mv "$BASE/.env.tmp" "$BASE/.env"
@@ -262,7 +262,7 @@ build_images() {
       docker rm "$cid" >/dev/null
       ( cd "$FIXDIR" && SRC="$tmp/$s.orig.jar" OUT="$tmp/$s.jar" bash build.sh >"$tmp/$s.log" 2>&1 ) \
         || { tail -20 "$tmp/$s.log"; die "$s 打补丁失败"; }
-      grep -q '5arg=1 6arg=1' "$tmp/$s.log" || { tail -20 "$tmp/$s.log"; die "$s 校验入口没命中"; }
+      grep -Eq '5arg=[1-9]' "$tmp/$s.log" && grep -q '6arg=1' "$tmp/$s.log" || { tail -20 "$tmp/$s.log"; die "$s 校验入口没命中"; }
       grep -q 'bind=1'        "$tmp/$s.log" || { tail -20 "$tmp/$s.log"; die "$s 绑定层没命中"; }
       ok "$s 补丁完成"
     done
@@ -275,8 +275,8 @@ build_images() {
       pull_image "$img" || die "拉取失败: $img （重试或 GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh ...）"
     fi
     if [[ "$s" == "frontend" ]]; then
-      docker tag "$img" "yiyi-free/frontend:1203"
-      ok "frontend:1203（官方镜像改 tag，无授权判定）"
+      docker tag "$img" "yiyi-free/frontend:1206"
+      ok "frontend:1206（官方镜像改 tag，无授权判定）"
       continue
     fi
     jar="$JARDIR/$s.jar"
@@ -290,11 +290,11 @@ build_images() {
     else
       printf 'FROM %s\nUSER root\nCOPY app.jar /app/app.jar\n' "$img" > "$ctx/Dockerfile"
     fi
-    docker build -q -t "yiyi-free/$s:1203" -f "$ctx/Dockerfile" "$ctx" >/dev/null
+    docker build -q -t "yiyi-free/$s:1206" -f "$ctx/Dockerfile" "$ctx" >/dev/null
     rm -rf "$ctx"
-    h2=$(docker run --rm --entrypoint sh "yiyi-free/$s:1203" -c 'sha256sum /app/app.jar' | cut -d' ' -f1)
+    h2=$(docker run --rm --entrypoint sh "yiyi-free/$s:1206" -c 'sha256sum /app/app.jar' | cut -d' ' -f1)
     [[ "$h1" == "$h2" ]] || die "$s 镜像内 jar 与预期不符"
-    ok "yiyi-free/$s:1203   内层 sha256=${h1:0:16}…"
+    ok "yiyi-free/$s:1206   内层 sha256=${h1:0:16}…"
   done
   [[ -n "$tmp" ]] && rm -rf "$tmp"
   docker image inspect python:3.11-slim >/dev/null 2>&1 || docker pull -q python:3.11-slim >/dev/null
