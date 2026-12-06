@@ -41,6 +41,7 @@ while [[ $# -gt 0 ]]; do
     --rebuild)  REBUILD=1; shift ;;
     --no-build) NOBUILD=1; shift ;;
     --registry) REGISTRY="${2%/}"; shift 2 ;;
+    --registry-all) REGISTRY="${2%/}"; INFRA_ON_REG=1; shift 2 ;;
     save)       CMD="save"; shift ;;
     load)       CMD="load"; shift ;;
     images|up|verify|down|all) CMD="$1"; shift ;;
@@ -53,12 +54,37 @@ done
 if [[ "$CMD" == "save" ]]; then SAVEDIR="${1:-$BASE/../yiyi-images-$TAG}"; shift || true; fi
 if [[ "$CMD" == "load" ]]; then LOADDIR="${1:-}"; [[ -n "$LOADDIR" ]] || { printf '用法: %s load <目录>\n' "$0" >&2; exit 2; }; shift || true; fi
 
-# 补丁镜像的前缀：默认 yiyi-free，可用 --registry 换成自己的仓库
-IMG="$REGISTRY"
+# 从已有 .env 读一个值（没有就返回空）
+env_get() {
+  [[ -f "$BASE/.env" ]] || return 0
+  sed -n "s/^$1=//p" "$BASE/.env" 2>/dev/null | head -1
+}
+
+# 补丁镜像的前缀：默认 yiyi-free，可用 --registry 换成自己的仓库。
+# 已有 .env 时优先沿用里面的值，避免 save/load 与实际部署对不上。
+IMG="${REGISTRY:-$(env_get YIYI_IMAGE_PREFIX)}"
 [[ -n "$IMG" ]] || IMG="yiyi-free"
-IMG_SUFFIX="1206"
+IMG_SUFFIX="$(env_get YIYI_IMAGE_SUFFIX)"
+[[ -n "$IMG_SUFFIX" ]] || IMG_SUFFIX="1206"
 OFFICIAL="ghcr.io/yiyi-product"
-INFRA_IMAGES="postgres:16.4 redis:7.4-alpine python:3.11-slim"
+
+# 三个基础镜像也可以换成自己的（镜像仓库不可达 / 完全离线时）
+POSTGRES_IMAGE="${YIYI_POSTGRES_IMAGE:-$(env_get YIYI_POSTGRES_IMAGE)}"
+[[ -n "$POSTGRES_IMAGE" ]] || POSTGRES_IMAGE="postgres:16.4"
+REDIS_IMAGE="${YIYI_REDIS_IMAGE:-$(env_get YIYI_REDIS_IMAGE)}"
+[[ -n "$REDIS_IMAGE" ]] || REDIS_IMAGE="redis:7.4-alpine"
+AGENT_IMAGE="${YIYI_AGENT_IMAGE:-$(env_get YIYI_AGENT_IMAGE)}"
+[[ -n "$AGENT_IMAGE" ]] || AGENT_IMAGE="python:3.11-slim"
+
+# --registry-all：把三个基础镜像也指到同一个仓库前缀下
+# （目标机连 docker.io 都不通时用这个；记得先把它们也 push 上去）
+if [[ "${INFRA_ON_REG:-0}" == "1" ]]; then
+  [[ -n "${YIYI_POSTGRES_IMAGE:-}" ]] || POSTGRES_IMAGE="$IMG/${POSTGRES_IMAGE##*/}"
+  [[ -n "${YIYI_REDIS_IMAGE:-}"    ]] || REDIS_IMAGE="$IMG/${REDIS_IMAGE##*/}"
+  [[ -n "${YIYI_AGENT_IMAGE:-}"    ]] || AGENT_IMAGE="$IMG/${AGENT_IMAGE##*/}"
+fi
+
+INFRA_IMAGES="$POSTGRES_IMAGE $REDIS_IMAGE $AGENT_IMAGE"
 
 say() { printf '\n\033[36m== %s\033[0m\n' "$*"; }
 ok()  { printf '   \033[32m%s\033[0m\n' "$*"; }
@@ -122,6 +148,11 @@ YIYI_CREDENTIAL_MASTER_KEY=$(rand_b64_32)
 YIYI_IMAGE_PREFIX=$IMG
 YIYI_IMAGE_SUFFIX=$IMG_SUFFIX
 YIYI_BASE_TAG=$TAG
+
+# 三个基础镜像：想换成自己仓库里的，改这三行（或部署时用环境变量覆盖）
+YIYI_POSTGRES_IMAGE=$POSTGRES_IMAGE
+YIYI_REDIS_IMAGE=$REDIS_IMAGE
+YIYI_AGENT_IMAGE=$AGENT_IMAGE
 EOF
   chmod 600 "$BASE/.env"
   ok ".env 已生成（权限 600）"

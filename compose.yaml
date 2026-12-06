@@ -24,7 +24,7 @@ x-license-vols: &license-vols
 
 services:
   postgres:
-    image: postgres:16.4
+    image: ${YIYI_POSTGRES_IMAGE:-postgres:16.4}
     container_name: yiyi-postgres
     restart: unless-stopped
     environment:
@@ -44,7 +44,7 @@ services:
       start_period: 10s
 
   redis:
-    image: redis:7.4-alpine
+    image: ${YIYI_REDIS_IMAGE:-redis:7.4-alpine}
     container_name: yiyi-redis
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
@@ -61,7 +61,7 @@ services:
   # 桩 license-agent：所有请求回 200，用于让「新增节点」的
   # LicenseNodeQuotaService.callAgent("/v1/node-allocations") 通过
   license-agent:
-    image: python:3.11-slim
+    image: ${YIYI_AGENT_IMAGE:-python:3.11-slim}
     container_name: yiyi-license-agent
     restart: unless-stopped
     network_mode: host
