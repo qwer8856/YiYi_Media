@@ -116,7 +116,7 @@ services:
       - "${YIYI_PLAY_AGENT_BIND_HOST:-0.0.0.0}:${YIYI_PLAY_AGENT_PORT:-19090}:19090"
 
   postgres:
-    image: postgres:16.4
+    image: ${YIYI_POSTGRES_IMAGE:-postgres:16.4}
     container_name: YiYi-media-postgres
     restart: unless-stopped
     environment:
@@ -135,7 +135,7 @@ services:
       start_period: 10s
 
   redis:
-    image: redis:7.4-alpine
+    image: ${YIYI_REDIS_IMAGE:-redis:7.4-alpine}
     container_name: YiYi-media-redis
     restart: unless-stopped
     command:

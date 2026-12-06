@@ -27,6 +27,11 @@ PUBLIC_IP=""
 APP_PORT="18080"
 PLAY_PORT="19090"
 REBUILD=0
+NOBUILD=0
+REGISTRY=""
+INFRA_ON_REG=0
+SAVEDIR=""
+LOADDIR=""
 CMD="all"
 
 while [[ $# -gt 0 ]]; do
@@ -37,14 +42,47 @@ while [[ $# -gt 0 ]]; do
     --app-port)  APP_PORT="$2"; shift 2 ;;
     --play-port) PLAY_PORT="$2"; shift 2 ;;
     --rebuild)   REBUILD=1; shift ;;
+    --no-build)  NOBUILD=1; shift ;;
+    --registry)  REGISTRY="${2%/}"; shift 2 ;;
+    --registry-all) REGISTRY="${2%/}"; INFRA_ON_REG=1; shift 2 ;;
+    save)        CMD="save"; shift ;;
+    load)        CMD="load"; shift ;;
     images|up|verify|down|reset|all) CMD="$1"; shift ;;
     -h|--help)   sed -n '2,22p' "$0"; exit 0 ;;
     *) printf '未知参数: %s\n' "$1" >&2; exit 2 ;;
   esac
 done
 
+# 从已有 .env 读一个值（没有就返回空）
+env_get() {
+  [[ -f "$BASE/.env" ]] || return 0
+  sed -n "s/^$1=//p" "$BASE/.env" 2>/dev/null | head -1
+}
+
+# save/load 的目录作为位置参数
+if [[ "$CMD" == "save" ]]; then SAVEDIR="${1:-$BASE/../yiyi-images-$TAG}"; shift || true; fi
+if [[ "$CMD" == "load" ]]; then LOADDIR="${1:-}"; [[ -n "$LOADDIR" ]] || { printf '用法: %s load <目录>\n' "$0" >&2; exit 2; }; shift || true; fi
+
 IMG="ghcr.io/yiyi-product/yiyi-media-standalone:$TAG"
-PATCHED="yiyi-free/standalone:1206"
+
+# 补丁镜像前缀：默认 yiyi-free，--registry 换成自己的仓库；已有 .env 优先沿用
+OUT_PREFIX="${REGISTRY:-$(env_get YIYI_IMAGE_PREFIX)}"
+[[ -n "$OUT_PREFIX" ]] || OUT_PREFIX="yiyi-free"
+IMG_SUFFIX="$(env_get YIYI_IMAGE_SUFFIX)"
+[[ -n "$IMG_SUFFIX" ]] || IMG_SUFFIX="1206"
+PATCHED="$OUT_PREFIX/standalone:$IMG_SUFFIX"
+
+# 两个基础镜像也可以换成自己的
+POSTGRES_IMAGE="${YIYI_POSTGRES_IMAGE:-$(env_get YIYI_POSTGRES_IMAGE)}"
+[[ -n "$POSTGRES_IMAGE" ]] || POSTGRES_IMAGE="postgres:16.4"
+REDIS_IMAGE="${YIYI_REDIS_IMAGE:-$(env_get YIYI_REDIS_IMAGE)}"
+[[ -n "$REDIS_IMAGE" ]] || REDIS_IMAGE="redis:7.4-alpine"
+if [[ "${INFRA_ON_REG:-0}" == "1" ]]; then
+  [[ -n "${YIYI_POSTGRES_IMAGE:-}" ]] || POSTGRES_IMAGE="$OUT_PREFIX/${POSTGRES_IMAGE##*/}"
+  [[ -n "${YIYI_REDIS_IMAGE:-}"    ]] || REDIS_IMAGE="$OUT_PREFIX/${REDIS_IMAGE##*/}"
+fi
+INFRA_IMAGES="$POSTGRES_IMAGE $REDIS_IMAGE"
+
 FIXDIR="$HERE/fix-v2"
 SERVICES4="config gateway media user"
 
@@ -111,8 +149,12 @@ YIYI_CREDENTIAL_MASTER_KEY=$(rand_b64_32)
 YIYI_LICENSE_SERVER_URL=https://license.invalid.example
 
 YIYI_IMAGE_TAG=$TAG
-YIYI_IMAGE_PREFIX=yiyi-free
-YIYI_IMAGE_SUFFIX=1206
+YIYI_IMAGE_PREFIX=$OUT_PREFIX
+YIYI_IMAGE_SUFFIX=$IMG_SUFFIX
+
+# 两个基础镜像：想换成自己仓库里的，改这两行
+YIYI_POSTGRES_IMAGE=$POSTGRES_IMAGE
+YIYI_REDIS_IMAGE=$REDIS_IMAGE
 EOF
   chmod 600 "$BASE/.env"
   ok ".env 已生成（权限 600）"
@@ -307,11 +349,65 @@ cmd_reset() {
   ok "已清空，重新 ./deploy.sh 即可"
 }
 
+# ----------------------------------------------------------- 离线包 save / load
+# 导出「跑起来需要的最小集合」：补丁镜像 1 个 + 基础镜像 2 个。
+# 不含官方 ghcr 原镜像——目标机用 --no-build 起，用不到。
+image_list() {
+  printf '%s\n' $INFRA_IMAGES "$PATCHED"
+}
+
+cmd_save() {
+  say "导出镜像包 -> $SAVEDIR"
+  local missing=0 i
+  for i in $(image_list); do
+    docker image inspect "$i" >/dev/null 2>&1 || { warn "本地没有 $i"; missing=1; }
+  done
+  [[ $missing -eq 0 ]] || die "缺镜像。先在能联网的机器上跑 ./deploy.sh images"
+
+  mkdir -p "$SAVEDIR"
+  local tar="$SAVEDIR/yiyi-standalone-images-$TAG.tar"
+  # shellcheck disable=SC2046
+  docker save $(image_list) -o "$tar"
+  gzip -f "$tar"
+  ( cd "$SAVEDIR" && sha256sum "$(basename "$tar").gz" > "$(basename "$tar").gz.sha256" )
+  ok "已导出 $(du -h "$tar.gz" | cut -f1)  $tar.gz"
+  cat <<EOF
+
+拷到目标机后：
+  scp $tar.gz 目标主机:/tmp/
+  cd /opt/yiyi_media
+  ./deploy.sh load /tmp
+  ./deploy.sh up --no-build
+EOF
+}
+
+cmd_load() {
+  say "从 $LOADDIR 导入镜像"
+  local f
+  f=$(find "$LOADDIR" -maxdepth 1 -name 'yiyi-standalone-images-*.tar.gz' | head -1)
+  [[ -n "$f" ]] || die "$LOADDIR 下没有 yiyi-standalone-images-*.tar.gz"
+  if [[ -f "$f.sha256" ]]; then
+    ( cd "$LOADDIR" && sha256sum -c "$(basename "$f").sha256" ) || die "校验失败，包可能损坏"
+    ok "sha256 校验通过"
+  else
+    warn "没有 .sha256 文件，跳过校验"
+  fi
+  gunzip -c "$f" | docker load
+  ok "导入完成"
+  for i in $(image_list); do docker image inspect "$i" >/dev/null 2>&1 && printf '   %s\n' "$i"; done
+}
+
 case "$CMD" in
-  all)    preflight; gen_env; prepare_files; ensure_base_image; build_image; bring_up; verify ;;
+  all)    preflight; gen_env; prepare_files
+          if [[ $NOBUILD -eq 1 ]]; then warn "--no-build：跳过拉取与构建"; else ensure_base_image; build_image; fi
+          bring_up; verify ;;
   images) preflight; gen_env; prepare_files; ensure_base_image; build_image ;;
-  up)     preflight; ensure_base_image; build_image; bring_up; verify ;;
+  up)     preflight; gen_env; prepare_files
+          if [[ $NOBUILD -eq 1 ]]; then warn "--no-build：跳过拉取与构建"; else ensure_base_image; build_image; fi
+          bring_up; verify ;;
   verify) verify ;;
   down)   cmd_down ;;
   reset)  cmd_reset ;;
+  save)   cmd_save ;;
+  load)   preflight; cmd_load ;;
 esac
