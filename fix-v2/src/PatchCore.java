@@ -10,27 +10,28 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 
 /**
- * 两个类的定向字节码改写。
+ * 两个类的定向字节码改写 —— 适配 2026.12.06-191922。
  *
- * 1) com/YiYi/license/core/x190f769c4892f2f6c243  —— 真正的校验器
- *      x1fa3b...(String,String,String,Instant,Duration)          -> StubClaims.active(null)     [LicenseVerifier 走这条]
- *      x1fa3b...(String,String,String,Instant,Duration,String)   -> StubClaims.active(operation)[require/requireNodeAllocation 走这条]
+ * 1) com/YiYi/license/core/xa54b03725f00f0195ad1  —— 真正的校验器
+ *      (String,String,String,Instant,Duration)              -> StubClaims.active(null)
+ *      (String,String,String,Instant,Duration,String)       -> StubClaims.active(operation)
+ *      这两个签名在该类里各有多个同名/异名重载（混淆器把一堆方法改成同一个名字），
+ *      所以这里**只按描述符匹配**，不看方法名，保证全部命中。
  *
  * 2) com/YiYi/license/core/FileLicenseRuntime  —— 运行时包装
- *      x1fa3b...(LicenseValidation, Instant)                     -> 直接 aload_1 / areturn
- *      这是「本地授权代理持钥身份」绑定层，原本会 HTTP 打 license-agent 要 Ed25519 证明，
- *      拿到后交给 x190f… 的第 3 个（4 参）重载验签。改成恒等返回即可整体摘掉 agent 依赖。
+ *      x2b8038bc24e7c2be15da(LicenseValidation, Instant)    -> 直接 aload_1 / areturn
+ *      这是「本地授权代理持钥身份」绑定层，原本会 HTTP 打 license-agent 要 Ed25519 证明。
+ *      改成恒等返回即可整体摘掉 agent 依赖。
  *
  * 用法: java PatchCore <in.class> <out.class>
- * 类名不认识 / 目标方法不是刚好命中一次 -> 抛错退出，绝不静默产出坏包。
+ * 类名不认识 / 目标方法一个都没命中 -> 抛错退出，绝不静默产出坏包。
  */
 public final class PatchCore {
 
-    private static final String STUB   = "com/YiYi/license/core/StubClaims";
-    private static final String RET    = "Lcom/YiYi/license/core/LicenseValidation;";
-    private static final String VERIF  = "com/YiYi/license/core/x190f769c4892f2f6c243";
+    private static final String STUB    = "com/YiYi/license/core/StubClaims";
+    private static final String RET     = "Lcom/YiYi/license/core/LicenseValidation;";
+    private static final String VERIF   = "com/YiYi/license/core/xa54b03725f00f0195ad1";
     private static final String RUNTIME = "com/YiYi/license/core/FileLicenseRuntime";
-    private static final String M_NAME = "x1fa3b1005048279362db";
 
     private static final String M5 =
             "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
@@ -70,16 +71,16 @@ public final class PatchCore {
                 final MethodVisitor w = super.visitMethod(access, name, desc, sig, ex);
                 final int which;
                 if (mode == 0) {
-                    if (M_NAME.equals(name) && M5.equals(desc)) {
-                        which = 0;
-                    } else if (M_NAME.equals(name) && M6.equals(desc)) {
-                        which = 1;
+                    if (M5.equals(desc)) {
+                        which = 0;                       // 5 参
+                    } else if (M6.equals(desc)) {
+                        which = 1;                       // 6 参（带 operation）
                     } else {
                         return w;
                     }
                 } else {
-                    if (M_NAME.equals(name) && MBIND.equals(desc)) {
-                        which = 2;
+                    if (MBIND.equals(desc)) {
+                        which = 2;                       // 绑定层
                     } else {
                         return w;
                     }
@@ -121,7 +122,7 @@ public final class PatchCore {
         int expect0 = (mode == 0) ? 1 : 0;
         int expect1 = (mode == 0) ? 1 : 0;
         int expect2 = (mode == 1) ? 1 : 0;
-        if (hits[0] != expect0 || hits[1] != expect1 || hits[2] != expect2) {
+        if (hits[0] < expect0 || hits[1] < expect1 || hits[2] < expect2) {
             throw new IllegalStateException("入口方法没按预期命中，类结构变了 —— 已中止");
         }
     }

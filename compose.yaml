@@ -7,7 +7,7 @@ name: yiyi
 # 不依赖官方 install.sh / 官方 compose，直接用本仓库的 deploy.sh 起。
 #
 # 镜像：ghcr.io/yiyi-product/yiyi-media-standalone:${YIYI_IMAGE_TAG}
-#       由 deploy.sh 打成 yiyi-free/standalone:1203（替换 4 个 jar）
+#       由 deploy.sh 打成 yiyi-free/standalone:1206（替换 4 个 jar）
 # ─────────────────────────────────────────────────────────────────────────────
 
 x-yiyi-license-env: &yiyi-license-env
@@ -20,7 +20,7 @@ x-yiyi-license-env: &yiyi-license-env
 
 services:
   yiyi-media:
-    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/standalone:${YIYI_IMAGE_SUFFIX:-1203}
+    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/standalone:${YIYI_IMAGE_SUFFIX:-1206}
     container_name: YiYi-media
     restart: unless-stopped
     depends_on:
@@ -66,7 +66,7 @@ services:
       # 官方授权服务器地址。授权判定已在 Java 层短路，这个值连不通也不影响，
       # 但镜像内的 license-agent 需要它非空，否则会报配置错误。
       YIYI_LICENSE_SERVER_URL: ${YIYI_LICENSE_SERVER_URL:-https://license.invalid.example}
-      YIYI_IMAGE_TAG: ${YIYI_IMAGE_TAG:-2026.12.03-140711}
+      YIYI_IMAGE_TAG: ${YIYI_IMAGE_TAG:-2026.12.06-191922}
 
       LOG_DIR: /data/logs
 

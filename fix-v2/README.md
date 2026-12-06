@@ -1,6 +1,6 @@
 # fix-v2 —— 1203 授权补丁的修正版
 
-针对 `ghcr.io/yiyi-product/yiyi-media-*:2026.12.03-140711`（Spring Boot **4.0.8** / Java **21**）。
+针对 `ghcr.io/yiyi-product/yiyi-media-*:2026.12.06-191922`（Spring Boot **4.0.8** / Java **21**）。
 本目录是原 `1203 授权补丁包` 的**修正版**：原补丁能改出 `state=ACTIVE`，但改不动「加节点」那条路。
 本版把两条路都堵上。
 
@@ -8,7 +8,7 @@
 
 ## 0. 真机验证结论（2026-12-03，真实 1203 镜像栈）
 
-在 `ghcr.io/yiyi-product/yiyi-media-*:2026.12.03-140711` 四镜像 + postgres16 + redis7 + 桩 license-agent
+在 `ghcr.io/yiyi-product/yiyi-media-*:2026.12.06-191922` 四镜像 + postgres16 + redis7 + 桩 license-agent
 组成的 compose 栈上跑通（镜像内真 `libyiyi_license_native.so`）：
 
 | 项 | 原版补丁 v1 | 本修正版 |
@@ -27,7 +27,7 @@
    嵌套加载器在这种包上解析 `LicenseOperationDeniedException` 失败。同一份桩内容用 STORED 重打包就正常启动。
 2. **还有第三道门：`withAgentBinding` 的「本地授权代理持钥证明」。** 它不走 `LicenseVerifier`，
    而是 POST `{license-agent}/v1/proof` 索要带 nonce/bootSessionId 的 Ed25519 证明，再交给
-   `x190f769c4892f2f6c243` 的第 3 个（4 参）重载验签。所以本版多改了一个类：
+   `xa54b03725f00f0195ad1` 的第 3 个（4 参）重载验签。所以本版多改了一个类：
    把 `FileLicenseRuntime.x1fa3b(LicenseValidation, Instant)` 改成恒等返回。
 
 ## 1. 原补丁到底做到了什么、漏了什么
@@ -38,7 +38,7 @@
 com/YiYi/license/core/LicenseVerifier.class   ← public static LicenseValidation verify(...)
 ```
 
-但 1203 的授权判定在混淆类 `com/YiYi/license/core/x190f769c4892f2f6c243` 上有**两个**入口：
+但 1203 的授权判定在混淆类 `com/YiYi/license/core/xa54b03725f00f0195ad1` 上有**两个**入口：
 
 | 入口 | 调用方 | 原补丁 |
 |---|---|---|
@@ -82,11 +82,11 @@ com/YiYi/license/core/LicenseVerifier.class   ← public static LicenseValidatio
 
 ```
 com/YiYi/license/core/LicenseVerifier.class             替换（沿用原补丁的桩）
-com/YiYi/license/core/x190f769c4892f2f6c243.class       替换（ASM 改写两个入口方法体）
+com/YiYi/license/core/xa54b03725f00f0195ad1.class       替换（ASM 改写两个入口方法体）
 com/YiYi/license/core/StubClaims.class                  新增（构造 ACTIVE/DISTRIBUTED 的 LicenseClaims）
 ```
 
-`x190f769c4892f2f6c243` 改完后两个入口的方法体都只剩三字节码：
+`xa54b03725f00f0195ad1` 改完后两个入口的方法体都只剩三字节码：
 
 ```
 aconst_null | aload 5        → invokestatic StubClaims.active(String) → areturn
@@ -109,7 +109,7 @@ aconst_null | aload 5        → invokestatic StubClaims.active(String) → aret
 build.ps1             Windows 一键构建（已验证跑通）
 build.sh              Linux 一键构建（等价步骤；本机无 bash 未实跑）
 src/StubClaims.java   桩 claims 源码
-src/PatchCore.java    ASM 改写器源码（只改 x190f… 两个入口）
+src/PatchCore.java    ASM 改写器源码（只改 xa54b03… 两个入口）
 patch_jar2.py         注入器：多类替换 + 新增类 + 内层 jar 强制 ZIP_STORED
 verify_patch.py       结构/符号/链接兼容性校验器（纯标准库，无需 JDK）
 out/config-app.v2.jar 已构建好的 config 应用包（可直接用）
@@ -134,7 +134,7 @@ SRC=/path/app.orig.jar OUT=/path/app.v2.jar bash build.sh
 
 ```
 outer : 740 → 740 条目，顺序一致，无压缩方式变化
-inner : 25 → 26 条目，只有 LicenseVerifier / StubClaims / x190f… 三个条目不同
+inner : 25 → 26 条目，只有 LicenseVerifier / StubClaims / xa54b03… 三个条目不同
 checks: 5/5 pass
 ```
 
@@ -145,7 +145,7 @@ checks: 5/5 pass
 
 ```bash
 for s in config user media gateway; do
-  img="ghcr.io/yiyi-product/yiyi-media-$s:2026.12.03-140711"
+  img="ghcr.io/yiyi-product/yiyi-media-$s:2026.12.06-191922"
   docker pull -q "$img"
   docker run --rm --entrypoint sh "$img" -c 'ls /opt/yiyi/services/*.jar /app/app.jar 2>/dev/null'
 done

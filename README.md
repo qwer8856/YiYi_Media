@@ -2,7 +2,7 @@
 
 **独立分支，不依赖任何其它仓库或分支。** 一条命令从干净服务器起一套单机版。
 
-- 镜像：`ghcr.io/yiyi-product/yiyi-media-standalone:2026.12.03-140711`
+- 镜像：`ghcr.io/yiyi-product/yiyi-media-standalone:2026.12.06-191922`
 - 形态：一个聚合镜像（内置 8 个服务）+ postgres + redis
 - edition：`STANDALONE`（内置 Storage / Play Agent 节点）
 
@@ -27,7 +27,7 @@ chmod +x deploy.sh fix-v2/build.sh
 ```bash
 ./deploy.sh --app-port 8080 --play-port 9090   # 换端口
 ./deploy.sh --ip 10.0.0.8                      # 指定对外地址（内置节点的默认对外 host）
-./deploy.sh --tag 2026.12.03-140711            # 指定镜像 tag
+./deploy.sh --tag 2026.12.06-191922            # 指定镜像 tag
 ./deploy.sh --rebuild                          # 对当前 tag 现取 jar 重打补丁
 GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh     # ghcr 拉不动时走加速器
 ```
@@ -94,7 +94,7 @@ config.jar  gateway.jar  media.jar  storage.jar  user.jar
 
 ```
 LicenseVerifier.class                沿用原类（它会调用下面的 5 参入口）
-x190f769c4892f2f6c243.class          5 参 + 6 参两个校验入口 -> StubClaims.active(...)
+xa54b03725f00f0195ad1.class          5 参 + 6 参两个校验入口 -> StubClaims.active(...)
 FileLicenseRuntime.class             绑定层 x1fa3b(LicenseValidation,Instant) -> 恒等返回
 StubClaims.class                     新增
 ```
@@ -218,8 +218,8 @@ YIYI_TELEGRAM_WEBHOOK_SECRET  YIYI_TELEGRAM_WEBHOOK_URL  YIYI_GOOGLE_CLIENT_ID
 
 ## 换版本
 
-`fix-v2/out/*.jar` 只对 `2026.12.03-140711` 有效（[可用 tag](https://github.com/qwer8856/YiYi_Media/blob/main/README.md#换版本)：
-`2026.12.03-140711` 与 `latest`，后者会漂移）。换 tag：
+`fix-v2/out/*.jar` 只对 `2026.12.06-191922` 有效（[可用 tag](https://github.com/qwer8856/YiYi_Media/blob/main/README.md#换版本)：
+`2026.12.06-191922` 与 `latest`，后者会漂移）。换 tag：
 
 ```bash
 ./deploy.sh --tag <新tag> --rebuild
@@ -259,7 +259,7 @@ YIYI_TELEGRAM_WEBHOOK_SECRET  YIYI_TELEGRAM_WEBHOOK_URL  YIYI_GOOGLE_CLIENT_ID
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock alpine/git true   # 忽略
 ```
 
-更简单：`YIYI_IMAGE_PREFIX=ghcr.io/yiyi-product YIYI_IMAGE_SUFFIX=2026.12.03-140711` 写进
+更简单：`YIYI_IMAGE_PREFIX=ghcr.io/yiyi-product YIYI_IMAGE_SUFFIX=2026.12.06-191922` 写进
 `.env` 覆盖镜像名（官方镜像本地还有，不会重新拉），再 `./deploy.sh up`。
 
 ---

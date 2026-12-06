@@ -10,7 +10,7 @@
 #
 # 可选参数：
 #   --dir <路径>        部署根目录（默认本脚本所在目录）
-#   --tag <镜像tag>     默认 2026.12.03-140711
+#   --tag <镜像tag>     默认 2026.12.06-191922
 #   --ip <本机IP>       对外地址（默认自动探测，也可事后改 .env 的 YIYI_PUBLIC_HOST）
 #   --app-port <端口>   网页端口，默认 18080
 #   --play-port <端口>  播放代理端口，默认 19090
@@ -22,7 +22,7 @@ set -euo pipefail
 VERSION="2026-12-03.1"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE="$HERE"
-TAG="2026.12.03-140711"
+TAG="2026.12.06-191922"
 PUBLIC_IP=""
 APP_PORT="18080"
 PLAY_PORT="19090"
@@ -44,7 +44,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 IMG="ghcr.io/yiyi-product/yiyi-media-standalone:$TAG"
-PATCHED="yiyi-free/standalone:1203"
+PATCHED="yiyi-free/standalone:1206"
 FIXDIR="$HERE/fix-v2"
 SERVICES4="config gateway media user"
 
@@ -70,7 +70,7 @@ preflight() {
 
   local used=() p
   for p in "$APP_PORT" "$PLAY_PORT"; do
-    if ss -ltn 2>/dev/null | grep -q ":$p " || netstat -ltn 2>/dev/null | grep -q ":$p "; then used+=("$p"); fi
+    if grep -q ":$p " <<<"$(ss -ltn 2>/dev/null || netstat -ltn 2>/dev/null || true)"; then used+=("$p"); fi
   done
   if [[ ${#used[@]} -gt 0 ]]; then
     die "端口被占用: ${used[*]}  —— 用 --app-port / --play-port 换端口"
@@ -112,7 +112,7 @@ YIYI_LICENSE_SERVER_URL=https://license.invalid.example
 
 YIYI_IMAGE_TAG=$TAG
 YIYI_IMAGE_PREFIX=yiyi-free
-YIYI_IMAGE_SUFFIX=1203
+YIYI_IMAGE_SUFFIX=1206
 EOF
   chmod 600 "$BASE/.env"
   ok ".env 已生成（权限 600）"
@@ -192,7 +192,7 @@ build_image() {
     for s in $SERVICES4; do
       ( cd "$FIXDIR" && SRC="$tmp/$s.orig.jar" OUT="$tmp/$s.jar" bash build.sh >"$tmp/$s.log" 2>&1 ) \
         || { tail -20 "$tmp/$s.log"; die "$s 打补丁失败"; }
-      grep -q '5arg=1 6arg=1' "$tmp/$s.log" || { tail -20 "$tmp/$s.log"; die "$s 校验入口没命中"; }
+      grep -Eq '5arg=[1-9]' "$tmp/$s.log" && grep -q '6arg=1' "$tmp/$s.log" || { tail -20 "$tmp/$s.log"; die "$s 校验入口没命中"; }
       grep -q 'bind=1'        "$tmp/$s.log" || { tail -20 "$tmp/$s.log"; die "$s 绑定层没命中"; }
       ok "$s 补丁完成"
     done
@@ -243,7 +243,7 @@ bring_up() {
   ok "已启动，等待就绪（单机版要顺序起 8 个服务，最多 300 秒）"
   local i ready=0
   for ((i = 1; i <= 100; i++)); do
-    if curl -s --max-time 4 "http://127.0.0.1:$port/api/license/status" 2>/dev/null | grep -q '"state"'; then
+    if grep -q '"state"' <<<"$(curl -s --max-time 4 "http://127.0.0.1:$port/api/license/status" 2>/dev/null || true)"; then
       ready=1; break
     fi
     printf '.'; sleep 3
@@ -264,12 +264,12 @@ verify() {
   r=""
   for ((i = 1; i <= 20; i++)); do
     r=$(curl -s --max-time 5 "http://127.0.0.1:$port/api/license/status" 2>/dev/null || true)
-    echo "$r" | grep -q '"state"' && break
+    grep -q '"state"' <<<"$r" && break
     sleep 3
   done
   echo "   $r"
-  echo "$r" | grep -q '"state":"ACTIVE"'      || { warn "状态不是 ACTIVE"; bad=1; }
-  echo "$r" | grep -q '"edition":"STANDALONE"' || { warn "edition 不是 STANDALONE，检查 YIYI_DEPLOYMENT_MODE"; bad=1; }
+  grep -q '"state":"ACTIVE"' <<<"$r" || { warn "状态不是 ACTIVE"; bad=1; }
+  grep -q '"edition":"STANDALONE"' <<<"$r" || { warn "edition 不是 STANDALONE，检查 YIYI_DEPLOYMENT_MODE"; bad=1; }
   [[ $bad -eq 0 ]] && ok "授权放行，edition=STANDALONE"
 
   local init
