@@ -271,21 +271,13 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock alpine/git true   #
 
 ## 关于镜像来源
 
-| 形态 | 默认镜像前缀 | 说明 |
+| 形态 | 默认镜像前缀 | Hub 上有没有 |
 |---|---|---|
-| v2 分布式（本分支 `main`） | `gongjuren8856` | 5 个应用镜像已推到 Docker Hub，`./deploy.sh up` 直接拉 |
-| v1 单机版 | `yiyi-free` | **本地构建**，因为 `standalone:1206` 有 2.7 GB，国内网络推 Hub 反复失败 |
-| v3 多机 | `gongjuren8856` | 用的是和 v2 同一批镜像 |
+| v2 分布式（`main` 分支） | `gongjuren8856` | ✅ 5 个应用镜像 |
+| v1 单机版（本分支） | `gongjuren8856` | ✅ `standalone:1206`（2.13 GB） |
+| v3 多机（`v3-multi-host` 分支） | `gongjuren8856` | ✅ 与 v2 同一批镜像 |
 
-v1 想用 Hub 镜像的话，等有稳定上行带宽时自行推：
+`./deploy.sh up` 会直接从 Docker Hub 拉，零构建。
 
-```bash
-docker tag yiyi-free/standalone:1206 gongjuren8856/standalone:1206
-docker push gongjuren8856/standalone:1206        # 建议在海外机器上推
-```
-
-或者在本机构建后直接起（默认就是这样）：
-
-```bash
-./deploy.sh up --no-build
-```
+换前缀：`./deploy.sh up --registry <你的前缀>`，或改 `.env` 的 `YIYI_IMAGE_PREFIX`。
+完全离线时用 `./deploy.sh save` / `load` 走离线包。

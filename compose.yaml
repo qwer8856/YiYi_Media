@@ -20,7 +20,7 @@ x-yiyi-license-env: &yiyi-license-env
 
 services:
   yiyi-media:
-    image: ${YIYI_IMAGE_PREFIX:-yiyi-free}/standalone:${YIYI_IMAGE_SUFFIX:-1206}
+    image: ${YIYI_IMAGE_PREFIX:-gongjuren8856}/standalone:${YIYI_IMAGE_SUFFIX:-1206}
     container_name: YiYi-media
     restart: unless-stopped
     depends_on:
