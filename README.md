@@ -268,3 +268,25 @@ tar czf app-$(date +%F).tar.gz .env data/config/uploads data/license
 用户、节点、密码全部保留，四服务 ACTIVE。
 
 必要条件只有一条：**`.env` 必须带过去**（`YIYI_CREDENTIAL_MASTER_KEY` / `YIYI_MFA_SECRET_KEY` 丢了不可恢复）。
+---
+
+## 用自己打包的镜像部署
+
+默认从 `ghcr.io` 拉官方镜像再本地打补丁。想用自己的镜像（私有仓库 / 完全离线），见
+[`docs/自定义镜像.md`](docs/自定义镜像.md)：
+
+```bash
+# 推到自己仓库
+./deploy.sh images --registry registry.example.com/yiyi
+docker push registry.example.com/yiyi/config:1206   # user/media/gateway/frontend 同理
+
+# 目标机（不碰官方仓库）
+./deploy.sh up --registry registry.example.com/yiyi --no-build
+```
+
+```bash
+# 或者做成离线包（8 个镜像打包后只有 0.82 GB，docker save 会共享层）
+./deploy.sh save /tmp/bundle                    # 联网机器导出
+./deploy.sh load /tmp/bundle                    # 目标机导入（先校验 sha256）
+./deploy.sh up --no-build                       # 起服务，全程零 pull
+```

@@ -6,12 +6,17 @@
 #   ./deploy.sh up              只起服务
 #   ./deploy.sh verify          只验收
 #   ./deploy.sh down            停服务（保留数据）
+#   ./deploy.sh save <目录>     把本次部署要用的全部镜像导出成 tar.gz（离线包）
+#   ./deploy.sh load <目录>     在目标机导入离线包里的镜像
 #
 # 可选参数：
 #   --dir <路径>        部署根目录（默认本脚本所在目录）
 #   --tag <镜像tag>     默认 2026.12.06-191922
 #   --ip <本机内网IP>   工作节点要访问的地址（默认自动探测）
 #   --rebuild           不用 out/ 里的成品 jar，改用 build.sh 对当前 tag 重打补丁
+#   --registry <前缀>   补丁镜像改用自己的仓库/前缀，例如 registry.example.com/yiyi
+#                       （默认 yiyi-free，等价于 .env 里的 YIYI_IMAGE_PREFIX）
+#   --no-build          不构建补丁镜像，直接用本地已有的（配合 save/load 离线部署）
 #
 # 依赖：docker（含 compose v2）、curl、tar；--rebuild 另需能拉 eclipse-temurin / python 镜像
 set -euo pipefail
@@ -22,19 +27,38 @@ BASE="$HERE"
 TAG="2026.12.06-191922"
 ADVERTISE_IP=""
 REBUILD=0
+NOBUILD=0
+REGISTRY=""
+SAVEDIR=""
+LOADDIR=""
 CMD="all"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --dir)     BASE="$(cd "$2" && pwd 2>/dev/null || echo "$2")"; shift 2 ;;
-    --tag)     TAG="$2"; shift 2 ;;
-    --ip)      ADVERTISE_IP="$2"; shift 2 ;;
-    --rebuild) REBUILD=1; shift ;;
+    --dir)      BASE="$(cd "$2" && pwd 2>/dev/null || echo "$2")"; shift 2 ;;
+    --tag)      TAG="$2"; shift 2 ;;
+    --ip)       ADVERTISE_IP="$2"; shift 2 ;;
+    --rebuild)  REBUILD=1; shift ;;
+    --no-build) NOBUILD=1; shift ;;
+    --registry) REGISTRY="${2%/}"; shift 2 ;;
+    save)       CMD="save"; shift ;;
+    load)       CMD="load"; shift ;;
     images|up|verify|down|all) CMD="$1"; shift ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '2,24p' "$0"; exit 0 ;;
     *) printf '未知参数: %s\n' "$1" >&2; exit 2 ;;
   esac
 done
+
+# save/load 的目录作为位置参数给
+if [[ "$CMD" == "save" ]]; then SAVEDIR="${1:-$BASE/../yiyi-images-$TAG}"; shift || true; fi
+if [[ "$CMD" == "load" ]]; then LOADDIR="${1:-}"; [[ -n "$LOADDIR" ]] || { printf '用法: %s load <目录>\n' "$0" >&2; exit 2; }; shift || true; fi
+
+# 补丁镜像的前缀：默认 yiyi-free，可用 --registry 换成自己的仓库
+IMG="$REGISTRY"
+[[ -n "$IMG" ]] || IMG="yiyi-free"
+IMG_SUFFIX="1206"
+OFFICIAL="ghcr.io/yiyi-product"
+INFRA_IMAGES="postgres:16.4 redis:7.4-alpine python:3.11-slim"
 
 say() { printf '\n\033[36m== %s\033[0m\n' "$*"; }
 ok()  { printf '   \033[32m%s\033[0m\n' "$*"; }
@@ -95,8 +119,8 @@ YIYI_MFA_SECRET_KEY=$(rand_b64_32)
 # 云盘凭据主密钥（32 字节 base64）：丢了已保存的网盘账号凭据永远解不开
 YIYI_CREDENTIAL_MASTER_KEY=$(rand_b64_32)
 
-YIYI_IMAGE_PREFIX=yiyi-free
-YIYI_IMAGE_SUFFIX=1206
+YIYI_IMAGE_PREFIX=$IMG
+YIYI_IMAGE_SUFFIX=$IMG_SUFFIX
 YIYI_BASE_TAG=$TAG
 EOF
   chmod 600 "$BASE/.env"
@@ -156,7 +180,7 @@ pull_image() {
 ensure_base_images() {
   say "3/6 确保 1203 基础镜像"
   for s in config user media gateway; do
-    local img="ghcr.io/yiyi-product/yiyi-media-$s:$TAG"
+    local img="$OFFICIAL/yiyi-media-$s:$TAG"
     if docker image inspect "$img" >/dev/null 2>&1; then
       ok "$img （本地已有）"
     elif pull_image "$img"; then
@@ -169,7 +193,7 @@ ensure_base_images() {
      for i in 1 2 3 4 5; do docker pull $img && break; sleep 10; done"
     fi
   done
-  local fe="ghcr.io/yiyi-product/yiyi-media-frontend:$TAG"
+  local fe="$OFFICIAL/yiyi-media-frontend:$TAG"
   if docker image inspect "$fe" >/dev/null 2>&1; then
     ok "$fe （本地已有）"
   elif pull_image "$fe"; then
@@ -187,7 +211,7 @@ build_images() {
     warn "--rebuild：用 build.sh 对 $TAG 现场打补丁"
     local tmp; tmp=$(mktemp -d)
     for s in $services; do
-      local img="ghcr.io/yiyi-product/yiyi-media-$s:$TAG" cid
+      local img="$OFFICIAL/yiyi-media-$s:$TAG" cid
       cid=$(docker create "$img"); docker cp "$cid:/app/app.jar" "$tmp/$s.orig.jar" >/dev/null; docker rm "$cid" >/dev/null
       ( cd "$BASE/fix-v2" && SRC="$tmp/$s.orig.jar" OUT="$tmp/$s.jar" bash build.sh >"$tmp/$s.log" 2>&1 ) \
         || { tail -20 "$tmp/$s.log"; die "$s 打补丁失败"; }
@@ -206,7 +230,7 @@ build_images() {
 
   local ctx; ctx=$(mktemp -d)
   for s in $services; do
-    local img="ghcr.io/yiyi-product/yiyi-media-$s:$TAG" buser
+    local img="$OFFICIAL/yiyi-media-$s:$TAG" buser
     buser=$(docker inspect --format '{{.Config.User}}' "$img" | tr -d '\r')
     cp "$BASE/fix-v2/out/$s.jar" "$ctx/app.jar"
     if [[ -n "$buser" ]]; then
@@ -215,30 +239,35 @@ build_images() {
     else
       printf 'FROM %s\nUSER root\nCOPY app.jar /app/app.jar\n' "$img" > "$ctx/Dockerfile"
     fi
-    docker build -q -t "yiyi-free/$s:1206" -f "$ctx/Dockerfile" "$ctx" >/dev/null
+    docker build -q -t "$IMG/$s:$IMG_SUFFIX" -f "$ctx/Dockerfile" "$ctx" >/dev/null
     local h1 h2
     h1=$(sha256sum "$BASE/fix-v2/out/$s.jar" | cut -d' ' -f1)
-    h2=$(docker run --rm --entrypoint sh "yiyi-free/$s:1206" -c 'sha256sum /app/app.jar' | cut -d' ' -f1)
+    h2=$(docker run --rm --entrypoint sh "$IMG/$s:$IMG_SUFFIX" -c 'sha256sum /app/app.jar' | cut -d' ' -f1)
     [[ "$h1" == "$h2" ]] || die "$s 镜像内 jar 与预期不符"
-    ok "yiyi-free/$s:1206"
+    ok "$IMG/$s:$IMG_SUFFIX"
   done
   rm -rf "$ctx"
 
   # 前端：1203 官方 nginx 反代写死 127.0.0.1:18086，本方案是 host 网络，正好对上
-  docker tag "ghcr.io/yiyi-product/yiyi-media-frontend:$TAG" "yiyi-free/frontend:1206"
-  ok "yiyi-free/frontend:1206（官方镜像改 tag，host 网络下不需改写 nginx）"
+  docker tag "$OFFICIAL/yiyi-media-frontend:$TAG" "$IMG/frontend:$IMG_SUFFIX"
+  ok "$IMG/frontend:$IMG_SUFFIX（官方镜像改 tag，host 网络下不需改写 nginx）"
 }
 
 # ---------------------------------------------------------------------- 起
 bring_up() {
   say "5/6 启动"
-  DC pull --ignore-buildable 2>/dev/null || true
+  # --no-build 时目标是完全离线：不碰仓库，镜像必须已在本地（load 进来的）
+  if [[ $NOBUILD -eq 1 ]]; then
+    warn "--no-build：跳过 pull，只用本地镜像"
+  else
+    DC pull --ignore-buildable 2>/dev/null || true
+  fi
   local missing=0
-  for img in yiyi-free/config:1206 yiyi-free/user:1206 yiyi-free/media:1206 \
-             yiyi-free/gateway:1206 yiyi-free/frontend:1206; do
+  for img in $IMG/config:$IMG_SUFFIX $IMG/user:$IMG_SUFFIX $IMG/media:$IMG_SUFFIX \
+             $IMG/gateway:$IMG_SUFFIX $IMG/frontend:$IMG_SUFFIX; do
     docker image inspect "$img" >/dev/null 2>&1 || { warn "缺镜像 $img"; missing=1; }
   done
-  [[ $missing -eq 0 ]] || die "镜像不全，先跑 ./deploy.sh images"
+  [[ $missing -eq 0 ]] || die "镜像不全，先跑 ./deploy.sh images   或   ./deploy.sh load <目录>"
 
   DC up -d
   ok "已启动，逐个等待四个 Java 服务就绪（每个最多 180 秒）"
@@ -312,10 +341,72 @@ cmd_down() {
   ok "已停止（数据保留在 $BASE/data）"
 }
 
+# ----------------------------------------------------------- 离线包 save / load
+# 导出的是「跑起来需要的最小集合」：
+#   补丁镜像 5 个（config/user/media/gateway/frontend）
+#   基础镜像 3 个（postgres / redis / python 桩）
+# 不含官方 ghcr 原镜像——目标机用 --no-build 起，才不需要它们。
+image_list() {
+  local s out="$INFRA_IMAGES"
+  for s in config user media gateway frontend; do out="$out $IMG/$s:$IMG_SUFFIX"; done
+  printf '%s\n' $out
+}
+
+cmd_save() {
+  say "导出镜像包 -> $SAVEDIR"
+  local missing=0 i
+  for i in $(image_list); do
+    if ! docker image inspect "$i" >/dev/null 2>&1; then warn "本地没有 $i"; missing=1; fi
+  done
+  [[ $missing -eq 0 ]] || die "缺镜像。先在能联网的机器上跑 ./deploy.sh images"
+
+  mkdir -p "$SAVEDIR"
+  local tar="$SAVEDIR/yiyi-images-$TAG.tar"
+  ok "共 $(image_list | wc -l) 个镜像"
+  # shellcheck disable=SC2046
+  docker save $(image_list) -o "$tar"
+  gzip -f "$tar"
+  ( cd "$SAVEDIR" && sha256sum "$(basename "$tar").gz" > "$(basename "$tar").gz.sha256" )
+
+  ok "已导出 $(du -h "$tar.gz" | cut -f1)  $tar.gz"
+  cat <<EOF
+
+拷到目标机后：
+  scp $tar.gz 目标主机:/tmp/
+  cd /opt/yiyi_media
+  ./deploy.sh load /tmp
+  ./deploy.sh up --no-build
+EOF
+}
+
+cmd_load() {
+  say "从 $LOADDIR 导入镜像"
+  local f
+  f=$(find "$LOADDIR" -maxdepth 1 -name 'yiyi-images-*.tar.gz' | head -1)
+  [[ -n "$f" ]] || die "$LOADDIR 下没有 yiyi-images-*.tar.gz"
+
+  if [[ -f "$f.sha256" ]]; then
+    ( cd "$LOADDIR" && sha256sum -c "$(basename "$f").sha256" ) || die "校验失败，包可能损坏"
+    ok "sha256 校验通过"
+  else
+    warn "没有 .sha256 文件，跳过校验"
+  fi
+
+  gunzip -c "$f" | docker load
+  ok "导入完成，共 $(image_list | wc -l) 个镜像"
+  docker images --format '{{.Repository}}:{{.Tag}}' | grep -E "^($(echo "$IMG" | sed 's/[./]/\\&/g')|postgres|redis|python)" | sort | sed 's/^/   /'
+}
+
 case "$CMD" in
-  all)    preflight; gen_env; prepare_files; ensure_base_images; build_images; bring_up; verify ;;
+  all)    preflight; gen_env; prepare_files
+          if [[ $NOBUILD -eq 1 ]]; then warn "--no-build：跳过拉取与构建"; else ensure_base_images; build_images; fi
+          bring_up; verify ;;
   images) preflight; gen_env; prepare_files; ensure_base_images; build_images ;;
-  up)     preflight; ensure_base_images; build_images; bring_up; verify ;;
+  up)     preflight; gen_env; prepare_files
+          if [[ $NOBUILD -eq 1 ]]; then warn "--no-build：跳过拉取与构建"; else ensure_base_images; build_images; fi
+          bring_up; verify ;;
   verify) verify ;;
   down)   cmd_down ;;
+  save)   cmd_save ;;
+  load)   preflight; cmd_load ;;
 esac
