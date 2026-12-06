@@ -290,3 +290,14 @@ docker push registry.example.com/yiyi/config:1206   # user/media/gateway/fronten
 ./deploy.sh load /tmp/bundle                    # 目标机导入（先校验 sha256）
 ./deploy.sh up --no-build                       # 起服务，全程零 pull
 ```
+---
+
+## 关于镜像来源
+
+| 形态 | 默认镜像前缀 | 说明 |
+|---|---|---|
+| v2 分布式（本分支） | `gongjuren8856` | 5 个应用镜像已推到 Docker Hub，`./deploy.sh up` 直接拉 |
+| v1 单机版（`v1-standalone` 分支） | `yiyi-free` | **本地构建**，因为 `standalone:1206` 有 2.7 GB，国内网络推 Hub 反复失败 |
+| v3 多机（`v3-multi-host` 分支） | `gongjuren8856` | 用的是和 v2 同一批镜像 |
+
+换掉默认前缀：`./deploy.sh up --registry <你的前缀>`，或改 `.env` 里的 `YIYI_IMAGE_PREFIX`。
