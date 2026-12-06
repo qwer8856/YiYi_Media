@@ -33,7 +33,7 @@ x-license-env: &license-env
 services:
   postgres:
     profiles: ["control"]
-    image: postgres:16.4
+    image: ${YIYI_POSTGRES_IMAGE:-postgres:16.4}
     restart: unless-stopped
     # 是否在本机启动数据库由 replicas 控制（YIYI_DB_MODE=external 时安装脚本写 0）。
     # 这里不用 profile 排除：本服务的 profile 是 control，而 profile 是"或"语义，
@@ -69,7 +69,7 @@ services:
 
   redis:
     profiles: ["control"]
-    image: redis:7.4-alpine
+    image: ${YIYI_REDIS_IMAGE:-redis:7.4-alpine}
     restart: unless-stopped
     # 同 postgres：YIYI_REDIS_MODE=external 时安装脚本写 0，使用外部 Redis。
     # 与数据库**独立**选择，因此支持"外部数据库 + 自带 Redis"等任意组合。
@@ -99,7 +99,7 @@ services:
 
   license-agent:
     profiles: ["control"]
-    image: python:3.11-slim
+    image: ${YIYI_AGENT_IMAGE:-python:3.11-slim}
     container_name: YiYi-license-agent
     restart: unless-stopped
     network_mode: host
