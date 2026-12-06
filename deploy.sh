@@ -31,6 +31,8 @@ NOBUILD=0
 REGISTRY=""
 SAVEDIR=""
 LOADDIR=""
+WITH_INFRA=0
+PRUNE_OLD=0
 CMD="all"
 
 while [[ $# -gt 0 ]]; do
@@ -42,8 +44,11 @@ while [[ $# -gt 0 ]]; do
     --no-build) NOBUILD=1; shift ;;
     --registry) REGISTRY="${2%/}"; shift 2 ;;
     --registry-all) REGISTRY="${2%/}"; INFRA_ON_REG=1; shift 2 ;;
+    --with-infra) WITH_INFRA=1; shift ;;
+    --prune-old)  PRUNE_OLD=1; shift ;;
     save)       CMD="save"; shift ;;
     load)       CMD="load"; shift ;;
+    push)       CMD="push"; shift ;;
     images|up|verify|down|all) CMD="$1"; shift ;;
     -h|--help)  sed -n '2,24p' "$0"; exit 0 ;;
     *) printf '未知参数: %s\n' "$1" >&2; exit 2 ;;
@@ -383,6 +388,55 @@ image_list() {
   printf '%s\n' $out
 }
 
+# ---------------------------------------------------------------- 推送 / 清理
+# 只推「自己的」镜像（5 个补丁镜像），基础镜像通常已在公共仓库，不必重推；
+# 要一起推就加 --with-infra
+cmd_push() {
+  say "推送镜像到 $IMG"
+  local list=""
+  local s
+  for s in config user media gateway frontend; do list="$list $IMG/$s:$IMG_SUFFIX"; done
+  [[ "${WITH_INFRA:-0}" == "1" ]] && list="$list $INFRA_IMAGES"
+
+  local i missing=0
+  for i in $list; do
+    docker image inspect "$i" >/dev/null 2>&1 || { warn "本地没有 $i"; missing=1; }
+  done
+  [[ $missing -eq 0 ]] || die "镜像不全，先跑 ./deploy.sh images --registry $IMG"
+
+  for i in $list; do
+    if docker push -q "$i" >/dev/null 2>&1; then ok "pushed $i"
+    else die "push 失败: $i（私有仓库请先 docker login）"; fi
+  done
+
+  if [[ "${PRUNE_OLD:-0}" == "1" ]]; then
+    prune_old_images
+  else
+    warn "旧版本镜像仍在本地；清掉用：./deploy.sh push --prune-old"
+  fi
+}
+
+# 只保留当前版本的本地镜像，其余同前缀的旧 tag 全删
+prune_old_images() {
+  say "清理本地旧版本镜像（保留 :$IMG_SUFFIX）"
+  local line tag
+  docker images --format '{{.Repository}}:{{.Tag}}' \
+    | grep -E "^${IMG}/(config|user|media|gateway|frontend|standalone):" \
+    | tr -d '\r' \
+    | while read -r line; do
+        tag="${line##*:}"
+        [[ "$tag" == "$IMG_SUFFIX" ]] && continue
+        docker rmi "$line" >/dev/null 2>&1 && ok "已删 $line" || warn "删不掉 $line（可能被容器占用）"
+      done
+  ok "本地只剩 :$IMG_SUFFIX"
+  cat <<EOF
+
+远端仓库的旧 tag 也要删（Docker Hub / Harbor / GHCR 都有各自的界面或 API），
+例如 GHCR：
+  gh api -X DELETE /user/packages/container/<包名>/versions/<版本id>
+EOF
+}
+
 cmd_save() {
   say "导出镜像包 -> $SAVEDIR"
   local missing=0 i
@@ -440,4 +494,5 @@ case "$CMD" in
   down)   cmd_down ;;
   save)   cmd_save ;;
   load)   preflight; cmd_load ;;
+  push)   preflight; gen_env; cmd_push ;;
 esac
