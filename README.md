@@ -257,3 +257,14 @@ tar czf app-$(date +%F).tar.gz .env data/config/uploads data/license
 - 校验器类名会随版本重新混淆（1203 是 `x190f769c…`，1206 是 `xa54b03725f00f0195ad1`），`PatchCore` 按方法描述符匹配
 - `LicenseClaims` 的构造参数个数会变（1206 多一个 `RuntimeSyncProfile`），改 `StubClaims`
 - `fix-v2/build.sh` / `patch_jar2.py` 里的类名和断言必须同步改，否则 `--rebuild` 会崩
+---
+
+## 迁移数据
+
+从旧版本迁到新版本见 [`docs/迁移数据.md`](docs/迁移数据.md)。
+
+**补丁不影响迁移**：数据库结构、Flyway 迁移、数据目录全是官方的，我们只改了授权判定 4 个类。
+实测 1203 → 1206 跨版本迁移：Flyway 自动前进（config 167→169、user 320→321、media 447→450），
+用户、节点、密码全部保留，四服务 ACTIVE。
+
+必要条件只有一条：**`.env` 必须带过去**（`YIYI_CREDENTIAL_MASTER_KEY` / `YIYI_MFA_SECRET_KEY` 丢了不可恢复）。
