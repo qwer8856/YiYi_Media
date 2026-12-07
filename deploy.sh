@@ -96,7 +96,14 @@ ok()  { printf '   \033[32m%s\033[0m\n' "$*"; }
 warn(){ printf '   \033[33m%s\033[0m\n' "$*"; }
 die() { printf '\n\033[31m!! %s\033[0m\n' "$*" >&2; exit 1; }
 
-DC() { docker compose --project-directory "$BASE" -f "$BASE/compose.yaml" "$@"; }
+# 主 compose + install 时生成的额外 override（本地磁盘 / FUSE）
+compose_files() {
+  COMPOSE_ARGS=(-f "$BASE/compose.yaml")
+  [[ -f "$BASE/compose.local-disks.yaml" ]] && COMPOSE_ARGS+=(-f "$BASE/compose.local-disks.yaml")
+  [[ -f "$BASE/compose.fuse.yaml" ]]        && COMPOSE_ARGS+=(-f "$BASE/compose.fuse.yaml")
+  return 0
+}
+DC() { compose_files; docker compose --project-directory "$BASE" "${COMPOSE_ARGS[@]}" "$@"; }
 rand_hex()    { openssl rand -hex "${1:-24}" 2>/dev/null || head -c "${1:-24}" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 rand_b64_32() { openssl rand -base64 32 2>/dev/null | tr -d '\n'; }
 
@@ -134,6 +141,7 @@ gen_env() {
   cat > "$BASE/.env" <<EOF
 # 由 deploy.sh 于 $(date '+%F %T') 生成 —— 这些值一旦确定不要再改
 YIYI_PUBLIC_HOST=$PUBLIC_IP
+YIYI_SERVER_HOST=$PUBLIC_IP
 YIYI_APP_PORT=$APP_PORT
 YIYI_PLAY_AGENT_PORT=$PLAY_PORT
 
@@ -153,6 +161,20 @@ YIYI_CREDENTIAL_MASTER_KEY=$(rand_b64_32)
 # 官方授权服务器（不依赖，补丁已在 Java 层短路）
 YIYI_LICENSE_SERVER_URL=https://license.invalid.example
 
+# 前置反代（Caddy / Cloudflare）的出口地址，逗号分隔；不填则审计日志里的客户端 IP 是代理地址
+YIYI_TRUSTED_PROXY_ADDRESSES=
+
+# 两个大目录可单独放到别的盘；留空即用 data/ 下的默认位置
+YIYI_STORAGE_MOUNT_DIR=
+YIYI_PLAY_AGENT_VFS_CACHE_DIR=
+
+# 额外本地磁盘（宿主绝对路径，空格分隔，"源:目标:ro" 可选）
+YIYI_LOCAL_DISK_MOUNTS=
+
+# 宿主 FUSE 挂载（仅原生 Linux Docker 支持，需 /dev/fuse 与 shared 传播目录）
+YIYI_FUSE_ENABLED=false
+YIYI_FUSE_MOUNT_DIR=/mnt/yiyi
+
 YIYI_IMAGE_TAG=$TAG
 YIYI_IMAGE_PREFIX=$OUT_PREFIX
 YIYI_IMAGE_SUFFIX=$IMG_SUFFIX
@@ -164,6 +186,72 @@ EOF
   chmod 600 "$BASE/.env"
   ok ".env 已生成（权限 600）"
   ok "网页端口 $APP_PORT，播放端口 $PLAY_PORT"
+}
+
+# ------------------------------------------------ 本地磁盘 / FUSE 的 override
+# 对应官方 install.sh 生成的 compose.local-disks.yaml 与 compose.fuse.yaml。
+# 两者都是「按 .env 生成的派生文件」，不放仓库（.gitignore 已排除）。
+
+# YIYI_LOCAL_DISK_MOUNTS：把宿主已有目录挂进容器，容器内保留相同路径（或 "源:目标[:ro]"）
+gen_local_disks() {
+  local mounts out
+  mounts="${YIYI_LOCAL_DISK_MOUNTS:-$(env_get YIYI_LOCAL_DISK_MOUNTS)}"
+  out="$BASE/compose.local-disks.yaml"
+  if [[ -z "$mounts" ]]; then rm -f "$out"; return 0; fi
+
+  local tmp; tmp=$(mktemp)
+  {
+    echo "# 由 deploy.sh 根据 YIYI_LOCAL_DISK_MOUNTS 生成，不要手工改"
+    echo "services:"
+    echo "  yiyi-media:"
+    echo "    volumes:"
+  } > "$tmp"
+
+  local m src tgt ro
+  for m in $mounts; do
+    src="$m"; tgt="$m"; ro=false
+    if [[ "$m" == *:* ]]; then src="${m%%:*}"; tgt="${m#*:}"; fi
+    if [[ "$tgt" == *:ro ]]; then ro=true; tgt="${tgt%:ro}"; fi
+    [[ "$src" = /* ]] || { rm -f "$tmp"; die "YIYI_LOCAL_DISK_MOUNTS 里的路径必须是绝对路径: $src"; }
+    [[ -d "$src" ]]  || { rm -f "$tmp"; die "YIYI_LOCAL_DISK_MOUNTS 里的目录不存在: $src"; }
+    printf '      - type: bind\n        source: %s\n        target: %s\n        read_only: %s\n' \
+      "$src" "$tgt" "$ro" >> "$tmp"
+  done
+  mv "$tmp" "$out"
+  ok "已生成 compose.local-disks.yaml（$(printf '%s\n' $mounts | wc -l) 个挂载）"
+}
+
+# YIYI_FUSE_ENABLED：开启后聚合容器拿到 SYS_ADMIN + /dev/fuse，并把宿主共享目录挂到 /mnt/yiyi
+gen_fuse() {
+  local on mnt out
+  on="${YIYI_FUSE_ENABLED:-$(env_get YIYI_FUSE_ENABLED)}"
+  out="$BASE/compose.fuse.yaml"
+  if [[ "$on" != "true" ]]; then rm -f "$out"; return 0; fi
+
+  mnt="${YIYI_FUSE_MOUNT_DIR:-$(env_get YIYI_FUSE_MOUNT_DIR)}"
+  mnt="${mnt:-/mnt/yiyi}"
+  [[ -d "$mnt" ]] || die "YIYI_FUSE_MOUNT_DIR 不存在: $mnt（需先 mkdir 并设 shared 传播）"
+  [[ -e /dev/fuse ]] || die "宿主没有 /dev/fuse，无法启用 YIYI_FUSE_ENABLED"
+
+  cat > "$out" <<EOF
+# 由 deploy.sh 根据 YIYI_FUSE_ENABLED=true 生成，不要手工改
+services:
+  yiyi-media:
+    cap_add:
+      - SYS_ADMIN
+    devices:
+      - /dev/fuse
+    volumes:
+      - type: bind
+        source: $mnt
+        target: /mnt/yiyi
+        bind:
+          propagation: rshared
+    environment:
+      YIYI_FUSE_ENABLED: "true"
+      YIYI_FUSE_MOUNT_DIR: /mnt/yiyi
+EOF
+  ok "已生成 compose.fuse.yaml（/dev/fuse + SYS_ADMIN + $mnt）"
 }
 
 # ----------------------------------------------------------------- 目录/文件
@@ -193,6 +281,10 @@ prepare_files() {
 
   ok "lease 目录 $(stat -c '%u:%g %a' "$L/lease" 2>/dev/null || echo '?')，期望 10001:*"
   warn "lease.jwt / jwk 是占位文件：补丁只看「文件存在」，不验内容"
+
+  # 按 .env 生成两个 override（本地磁盘 / FUSE）；没配就删掉旧文件
+  gen_local_disks
+  gen_fuse
 }
 
 # --------------------------------------------------------------------- 镜像

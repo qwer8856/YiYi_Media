@@ -22,3 +22,7 @@ desktop.ini
 fix-v2/work/
 fix-v2/.deploy/
 *.tmp
+
+# install 时按 YIYI_LOCAL_DISK_MOUNTS / YIYI_FUSE_ENABLED 生成的 override
+compose.local-disks.yaml
+compose.fuse.yaml

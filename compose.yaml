@@ -41,6 +41,10 @@ services:
       YIYI_EMBEDDED_STORAGE_NODE_ID: ${YIYI_EMBEDDED_STORAGE_NODE_ID:-node-local-storage}
       YIYI_EMBEDDED_PLAY_AGENT_NODE_ID: ${YIYI_EMBEDDED_PLAY_AGENT_NODE_ID:-node-local-play-agent}
       YIYI_PUBLIC_HOST: ${YIYI_PUBLIC_HOST:-}
+      # 服务注册用的本机地址；留空时上游一般回退到 YIYI_PUBLIC_HOST
+      YIYI_SERVER_HOST: ${YIYI_SERVER_HOST:-}
+      # 前置 Caddy / Cloudflare 的出口地址（逗号分隔）；不填则安全审计里的客户端 IP 会是代理地址
+      YIYI_TRUSTED_PROXY_ADDRESSES: ${YIYI_TRUSTED_PROXY_ADDRESSES:-}
 
       # ── 数据库 ──────────────────────────────────────────────────────
       YIYI_DB_HOST: postgres
@@ -100,13 +104,15 @@ services:
         source: ${YIYI_DATA_DIR:-./data}/storage
         target: /data/storage
       - type: bind
-        source: ${YIYI_DATA_DIR:-./data}/storage/mount-data
+        # 挂载文件夹根（网盘挂成本地文件系统后的落点），可用 YIYI_STORAGE_MOUNT_DIR 放到别的盘
+        source: ${YIYI_STORAGE_MOUNT_DIR:-${YIYI_DATA_DIR:-./data}/storage/mount-data}
         target: /data/storage/mount-data
       - type: bind
         source: ${YIYI_DATA_DIR:-./data}/play-agent
         target: /data/play-agent
       - type: bind
-        source: ${YIYI_DATA_DIR:-./data}/play-agent/vfs-cache
+        # Play Agent 的 VFS 内容缓存，可用 YIYI_PLAY_AGENT_VFS_CACHE_DIR 放到 SSD
+        source: ${YIYI_PLAY_AGENT_VFS_CACHE_DIR:-${YIYI_DATA_DIR:-./data}/play-agent/vfs-cache}
         target: /data/play-agent/vfs-cache
       - type: bind
         source: ${YIYI_DATA_DIR:-./data}/logs
