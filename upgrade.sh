@@ -164,12 +164,16 @@ for s in $SERVICES; do pull_img "$OFFICIAL/yiyi-media-$s:$NEW_TAG"; done
 pull_img "$OFFICIAL/yiyi-media-frontend:$NEW_TAG"
 
 TMP="$(mktemp -d)"
+BUILT_FOR=""
+[[ -f "$BASE/fix-v2/out/BUILT_FOR" ]] && BUILT_FOR="$(tr -d '\r\n' < "$BASE/fix-v2/out/BUILT_FOR")"
+[[ -n "$BUILT_FOR" ]] && ok "fix-v2/out 预构建版本: $BUILT_FOR"
 for s in $SERVICES; do
   cid=$(docker create "$OFFICIAL/yiyi-media-$s:$NEW_TAG")
   docker cp "$cid:/app/app.jar" "$TMP/$s.orig.jar" >/dev/null
   docker rm "$cid" >/dev/null
-  if [[ -f "$BASE/fix-v2/out/$s.jar" ]] && [[ "$NEW_TAG" == "$(env_get YIYI_BASE_TAG)" ]]; then
-    ok "$s 用现成 fix-v2/out/$s.jar"
+  # 现成 jar 只有在「就是给目标 tag 打的」时才敢用（BUILT_FOR 标记），否则一律现打
+  if [[ -f "$BASE/fix-v2/out/$s.jar" ]] && [[ "$BUILT_FOR" == "$NEW_TAG" ]]; then
+    ok "$s 用现成 fix-v2/out/$s.jar（BUILT_FOR=$BUILT_FOR 与目标一致）"
   else
     ( cd "$BASE/fix-v2" && SRC="$TMP/$s.orig.jar" OUT="$TMP/$s.jar" bash build.sh >"$TMP/$s.log" 2>&1 ) \
       || { tail -25 "$TMP/$s.log"; die "$s 打补丁失败（类结构可能又变了：先改 fix-v2/src/PatchCore.java 的 VERIF/M5/M6/MBIND）"; }

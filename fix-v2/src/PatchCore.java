@@ -45,22 +45,29 @@ public final class PatchCore {
             "(Lcom/YiYi/license/core/LicenseValidation;Ljava/time/Instant;)" + RET;
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 2) {
-            System.err.println("用法: PatchCore <in.class> <out.class>");
+        if (args.length < 2 || args.length > 3) {
+            System.err.println("用法: PatchCore <in.class> <out.class> [校验器类名]");
+            System.err.println("  不给类名时用内置默认值（VERIF 常量）；给类名可适配重新混淆后的版本。");
             System.exit(2);
         }
         Path in = Paths.get(args[0]);
         Path out = Paths.get(args[1]);
+        // 允许 "com/YiYi/license/core/X.class" / "com.YiYi.license.core.X" / "com/YiYi/license/core/X"
+        String norm = args.length == 3 ? args[2].trim() : "";
+        if (norm.endsWith(".class")) {
+            norm = norm.substring(0, norm.length() - ".class".length());
+        }
+        final String expected = norm.isEmpty() ? VERIF : norm.replace('.', '/');
 
         ClassReader cr = new ClassReader(Files.readAllBytes(in));
         final String cn = cr.getClassName();
         final int mode;
-        if (VERIF.equals(cn)) {
+        if (expected.equals(cn)) {
             mode = 0;
         } else if (RUNTIME.equals(cn)) {
             mode = 1;
         } else {
-            throw new IllegalArgumentException("不认识的类: " + cn);
+            throw new IllegalArgumentException("不认识的类: " + cn + "（期望 " + expected + " 或 " + RUNTIME + "）");
         }
 
         final int[] hits = new int[3];
