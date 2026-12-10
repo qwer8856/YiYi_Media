@@ -6,7 +6,7 @@
 > 本仓库只做两件事：**给 1210 的四个 Java 服务打补丁**、**用补丁镜像起一套完整栈**。
 > 不动原生库 `libyiyi_license_native.so`，不注入动态库，不改 license-agent。
 >
-> 已部署 1206/1203 的，看 [`docs/升级指南.md`](docs/升级指南.md)：`./upgrade.sh 2026.12.10-132140` 一条命令升上来（自动备份 + 可秒级回滚）。
+> 已部署 1206/1203 的，直接看下一节 **[升级已有部署](#升级已有部署克隆安装的三步)**：拉库 → 赋权 → `./upgrade.sh 2026.12.10-132140`（自动备份 + 可秒级回滚）。
 
 ---
 
@@ -22,7 +22,7 @@ chmod +x deploy.sh fix-v2/build.sh
 ./deploy.sh
 ```
 
-`deploy.sh` 会：检查环境 → 生成 `.env`（含不可再生密钥）→ 拉 1203 官方镜像 →
+`deploy.sh` 会：检查环境 → 生成 `.env`（含不可再生密钥）→ 拉 1210 官方镜像 →
 用 `fix-v2/out/*.jar` 构建补丁镜像 → 起 8 个服务 → 验收四服务 `ACTIVE`。
 
 跑完打印网页地址、初始化令牌、建管理员命令。
@@ -38,7 +38,7 @@ GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh
 手工拉单个镜像：
 
 ```bash
-IMG=ghcr.io/yiyi-product/yiyi-media-gateway:2026.12.06-191922
+IMG=ghcr.io/yiyi-product/yiyi-media-gateway:2026.12.10-132140
 for i in 1 2 3 4 5; do docker pull "$IMG" && break; sleep 10; done
 ```
 
@@ -52,6 +52,121 @@ for i in 1 2 3 4 5; do docker pull "$IMG" && break; sleep 10; done
 | 磁盘 | ≥ 20 GB |
 | 端口 | `18080 18082 18083 18085 18086 18088 5432 6379` |
 | 出网 | 能拉 `ghcr.io`（约 3 GB）与 `docker.io` |
+
+---
+
+## 升级已有部署（克隆安装的，三步）
+
+> 部署目录是从本仓库 `git clone` 的（有 `.git`）。本次目标版本 **2026.12.10-132140**（上一版 2026.12.06-191922）。
+> 全过程 5～10 分钟，数据目录原地不动，自动备份，可秒级回滚。
+
+**① 拉库**
+
+```bash
+cd ~/YiYi_Media
+git stash push -- upgrade.sh 2>/dev/null || true      # 只挡权限位这类本地改动
+git pull                                             # 应到 89d5b1e 或更新
+git log --oneline -1
+```
+
+连不上 github（本地代理失效：`Failed to connect ... via 127.0.0.1`）时直连绕过：
+
+```bash
+git -c http.proxy= -c https.proxy= pull
+```
+
+**② 赋权**
+
+```bash
+cd ~/YiYi_Media
+chmod +x upgrade.sh backup.sh package-images.sh deploy.sh fix-v2/build.sh
+ls -l upgrade.sh backup.sh | awk '{print $1, $NF}'
+```
+
+非 root 用户需要能访问 docker：`sudo usermod -aG docker $USER` 后重新登录。
+
+**③ 三重校验（拉对了没有，缺一条就别升）**
+
+```bash
+cd ~/YiYi_Media
+cat fix-v2/out/BUILT_FOR           # 期望：2026.12.10-132140
+grep -c BUILT_FOR upgrade.sh       # 期望：> 0
+grep -c 'M5 in d' fix-v2/build.sh  # 期望：1
+```
+
+**④ 一键升级**
+
+```bash
+cd ~/YiYi_Media
+./upgrade.sh 2026.12.10-132140
+```
+
+不在本机打补丁、直接拉已推好的成品镜像（二选一）：
+
+```bash
+./upgrade.sh --prebuilt gongjuren8856 2026.12.10-132140
+```
+
+**⑤ 成功判定**（脚本自己打印，核对这四行）
+
+```
+== 1/6 体检   ✓ fix-v2/out 预构建版本: 2026.12.10-132140
+== 3/6 建镜像 ✓ yiyi-free/config:2026.12.10-132140（767 MB）
+== 4/6 切 tag  Container yiyi-config/user/media/gateway/frontend Started
+== 5/6 验收   18085/18082/18083/18086 → state=ACTIVE
+              flyway yiyi_config = 171 / yiyi_user = 323 / yiyi_media = 452
+```
+
+一分钟复核 + 建节点（只改一半的补丁在这里必 403）：
+
+```bash
+for p in 18085 18082 18083 18086; do printf '%s ' $p; curl -s http://127.0.0.1:$p/api/license/status | head -c 90; echo; done
+
+read -rsp 'admin 密码: ' PW; echo
+TOKEN=$(curl -s -X POST http://127.0.0.1:18082/api/auth/login \
+  -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$PW\"}" \
+  | sed -n 's/.*"accessToken":"\([^"]*\)".*/\1/p'); unset PW
+curl -s -X POST http://127.0.0.1:18085/api/config/nodes -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"nodeName":"verify-node","serviceName":"YiYi-control-storage","expectedHost":"storage.local",
+       "expectedPort":18084,"expectedScheme":"http","listenPort":18084,"regionCode":"local",
+       "ispTagsJson":"[]","routingCapacityJson":"{}"}'
+# 期望：HTTP 200 + "status":"PENDING" + "nodeScope":"EXTERNAL"
+```
+
+**⑥ 失败对照**
+
+| 位置 | 现象 | 处理 |
+|---|---|---|
+| ① | `git pull` 被 `upgrade.sh` 挡住 | `git stash push -- upgrade.sh` 或 `git checkout -- upgrade.sh` 后重试 |
+| ① | 连不上 github | `git -c http.proxy= -c https.proxy= pull` |
+| ② | `Permission denied` | 漏了 `chmod +x upgrade.sh`；或在 docker 组 |
+| ③ | `BUILT_FOR` 不是目标 tag / grep 计数不对 | 没拉到最新提交，回到 ① |
+| ④ 1/6 | `5 参入口没命中` | 官方改了校验器类名 → 改 `fix-v2/src/PatchCore.java` 的 `VERIF`（**线上未动**） |
+| ④ 2/6 | `pg_dumpall 失败` | 容器名不是 `yiyi-postgres` 或 `YIYI_DB_USER` 不对（**线上未动**） |
+| ④ 4~5/6 | 有服务不是 `ACTIVE` | `./upgrade.sh --rollback` 秒回旧版，把报错贴出来 |
+
+`1~3/6` 失败线上零改动，修完重跑；`4~5/6` 失败只能回滚。要连数据一起退：
+
+```bash
+docker compose down
+docker exec -i yiyi-postgres psql -U yiyi -d postgres < backups/<时间戳>/pg.sql
+./upgrade.sh --rollback
+```
+
+**下次官方发新 tag**：只改一个变量，其余照抄。
+
+```bash
+NEW_TAG=2026.XX.XX-XXXXXX      # ← 只改这里
+cd ~/YiYi_Media && git pull && chmod +x upgrade.sh
+./upgrade.sh --precheck $NEW_TAG
+./upgrade.sh --check    $NEW_TAG     # 报「5 参入口没命中」→ 改 PatchCore.VERIF
+./upgrade.sh            $NEW_TAG
+```
+
+三版校验器类名对照（确定要不要改 `VERIF`）：`x190f769c4892f2f6c243`(2026.12.03-140711) → `xa54b03725f00f0195ad1`(2026.12.06-191922) → `x7d545182cf872605bf0a`(2026.12.10-132140)。
+
+一页版与逐步 SOP 见 [`docs/升级速查.md`](docs/升级速查.md)、[`docs/升级操作手册.md`](docs/升级操作手册.md)。
 
 ---
 
