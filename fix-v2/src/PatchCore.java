@@ -10,13 +10,15 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 
 /**
- * 两个类的定向字节码改写 —— 适配 2026.12.06-191922。
+ * 两个类的定向字节码改写 —— 适配 2026.12.10-132140（旧版 2026.12.06-191922 亦可）。
  *
- * 1) com/YiYi/license/core/xa54b03725f00f0195ad1  —— 真正的校验器
+ * 1) com/YiYi/license/core/x7d545182cf872605bf0a  —— 真正的校验器
  *      (String,String,String,Instant,Duration)              -> StubClaims.active(null)
  *      (String,String,String,Instant,Duration,String)       -> StubClaims.active(operation)
  *      这两个签名在该类里各有多个同名/异名重载（混淆器把一堆方法改成同一个名字），
  *      所以这里**只按描述符匹配**，不看方法名，保证全部命中。
+ *      1206 里这个类叫 xa54b03725f00f0195ad1，1203 叫 x190f769c4892f2f6c243，
+ *      1210 重新混淆成 x7d545182cf872605bf0a —— 换版本只改 VERIF 常量。
  *
  * 2) com/YiYi/license/core/FileLicenseRuntime  —— 运行时包装
  *      x2b8038bc24e7c2be15da(LicenseValidation, Instant)    -> 直接 aload_1 / areturn
@@ -30,7 +32,7 @@ public final class PatchCore {
 
     private static final String STUB    = "com/YiYi/license/core/StubClaims";
     private static final String RET     = "Lcom/YiYi/license/core/LicenseValidation;";
-    private static final String VERIF   = "com/YiYi/license/core/xa54b03725f00f0195ad1";
+    private static final String VERIF   = "com/YiYi/license/core/x7d545182cf872605bf0a";
     private static final String RUNTIME = "com/YiYi/license/core/FileLicenseRuntime";
 
     private static final String M5 =
@@ -43,22 +45,29 @@ public final class PatchCore {
             "(Lcom/YiYi/license/core/LicenseValidation;Ljava/time/Instant;)" + RET;
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 2) {
-            System.err.println("用法: PatchCore <in.class> <out.class>");
+        if (args.length < 2 || args.length > 3) {
+            System.err.println("用法: PatchCore <in.class> <out.class> [校验器类名]");
+            System.err.println("  不给类名时用内置默认值（VERIF 常量）；给类名可适配重新混淆后的版本。");
             System.exit(2);
         }
         Path in = Paths.get(args[0]);
         Path out = Paths.get(args[1]);
+        // 允许 "com/YiYi/license/core/X.class" / "com.YiYi.license.core.X" / "com/YiYi/license/core/X"
+        String norm = args.length == 3 ? args[2].trim() : "";
+        if (norm.endsWith(".class")) {
+            norm = norm.substring(0, norm.length() - ".class".length());
+        }
+        final String expected = norm.isEmpty() ? VERIF : norm.replace('.', '/');
 
         ClassReader cr = new ClassReader(Files.readAllBytes(in));
         final String cn = cr.getClassName();
         final int mode;
-        if (VERIF.equals(cn)) {
+        if (expected.equals(cn)) {
             mode = 0;
         } else if (RUNTIME.equals(cn)) {
             mode = 1;
         } else {
-            throw new IllegalArgumentException("不认识的类: " + cn);
+            throw new IllegalArgumentException("不认识的类: " + cn + "（期望 " + expected + " 或 " + RUNTIME + "）");
         }
 
         final int[] hits = new int[3];

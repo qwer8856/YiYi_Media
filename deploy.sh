@@ -22,7 +22,7 @@ set -euo pipefail
 VERSION="2026-12-03.1"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE="$HERE"
-TAG="2026.12.06-191922"
+TAG="2026.12.10-132140"
 PUBLIC_IP=""
 APP_PORT="18080"
 PLAY_PORT="19090"
@@ -74,7 +74,7 @@ IMG="ghcr.io/yiyi-product/yiyi-media-standalone:$TAG"
 OUT_PREFIX="${REGISTRY:-$(env_get YIYI_IMAGE_PREFIX)}"
 [[ -n "$OUT_PREFIX" ]] || OUT_PREFIX="gongjuren8856"
 IMG_SUFFIX="$(env_get YIYI_IMAGE_SUFFIX)"
-[[ -n "$IMG_SUFFIX" ]] || IMG_SUFFIX="1206"
+[[ -n "$IMG_SUFFIX" ]] || IMG_SUFFIX="$TAG"
 PATCHED="$OUT_PREFIX/standalone:$IMG_SUFFIX"
 
 # 两个基础镜像也可以换成自己的

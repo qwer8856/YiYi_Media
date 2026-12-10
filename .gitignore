@@ -26,3 +26,5 @@ fix-v2/.deploy/
 # install 时按 YIYI_LOCAL_DISK_MOUNTS / YIYI_FUSE_ENABLED 生成的 override
 compose.local-disks.yaml
 compose.fuse.yaml
+backups/
+dist/

@@ -20,7 +20,7 @@ x-yiyi-license-env: &yiyi-license-env
 
 services:
   yiyi-media:
-    image: ${YIYI_IMAGE_PREFIX:-gongjuren8856}/standalone:${YIYI_IMAGE_SUFFIX:-1206}
+    image: ${YIYI_IMAGE_PREFIX:-gongjuren8856}/standalone:${YIYI_IMAGE_SUFFIX:-2026.12.10-132140}
     container_name: YiYi-media
     restart: unless-stopped
     depends_on:
@@ -70,7 +70,7 @@ services:
       # 官方授权服务器地址。授权判定已在 Java 层短路，这个值连不通也不影响，
       # 但镜像内的 license-agent 需要它非空，否则会报配置错误。
       YIYI_LICENSE_SERVER_URL: ${YIYI_LICENSE_SERVER_URL:-https://license.invalid.example}
-      YIYI_IMAGE_TAG: ${YIYI_IMAGE_TAG:-2026.12.06-191922}
+      YIYI_IMAGE_TAG: ${YIYI_IMAGE_TAG:-2026.12.10-132140}
 
       LOG_DIR: /data/logs
 

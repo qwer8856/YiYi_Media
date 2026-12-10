@@ -2,7 +2,7 @@
 
 **独立分支，不依赖任何其它仓库或分支。** 一条命令从干净服务器起一套单机版。
 
-- 镜像：`ghcr.io/yiyi-product/yiyi-media-standalone:2026.12.06-191922`
+- 镜像：`ghcr.io/yiyi-product/yiyi-media-standalone:2026.12.10-132140`
 - 形态：一个聚合镜像（内置 8 个服务）+ postgres + redis
 - edition：`STANDALONE`（内置 Storage / Play Agent 节点）
 
@@ -27,7 +27,7 @@ chmod +x deploy.sh fix-v2/build.sh
 ```bash
 ./deploy.sh --app-port 8080 --play-port 9090   # 换端口
 ./deploy.sh --ip 10.0.0.8                      # 指定对外地址（内置节点的默认对外 host）
-./deploy.sh --tag 2026.12.06-191922            # 指定镜像 tag
+./deploy.sh --tag 2026.12.10-132140            # 指定镜像 tag
 ./deploy.sh --rebuild                          # 对当前 tag 现取 jar 重打补丁
 GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh     # ghcr 拉不动时走加速器
 ```
@@ -41,6 +41,70 @@ GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh     # ghcr 拉不动时走加速器
 ./deploy.sh down       # 停栈，数据保留
 ./deploy.sh reset      # 停栈并清空数据（要输 yes 确认）
 ```
+
+---
+
+## 升级已有部署（三步）
+
+> 单机版是**一个聚合镜像**：官方 `ghcr.io/yiyi-product/yiyi-media-standalone:<tag>` 里
+> `/opt/yiyi/services/` 有 5 个 jar，其中 `config / user / media / gateway` 参与授权判定。
+> 升级 = 用官方新 tag 镜像做基础、替换这 4 个 jar、重建容器；`data/` 原地不动。
+> 本次目标版本 **2026.12.10-132140**（上一版 2026.12.06-191922）。详见 [`docs/单机版-升级教程.md`](docs/单机版-升级教程.md)。
+
+**① 拉库**
+
+```bash
+cd ~/YiYi_Media
+git fetch origin v1-standalone && git checkout v1-standalone
+git stash push -- upgrade-standalone.sh 2>/dev/null || true
+git pull
+git log --oneline -1
+```
+
+**② 赋权**
+
+```bash
+cd ~/YiYi_Media
+chmod +x upgrade-standalone.sh deploy.sh fix-v2/build.sh
+ls -l upgrade-standalone.sh | awk '{print $1, $NF}'
+```
+
+**③ 三重校验 + 一键升级**
+
+```bash
+cd ~/YiYi_Media
+cat fix-v2/out/BUILT_FOR                     # 期望 2026.12.10-132140
+grep -c 'M5 in d' fix-v2/build.sh            # 期望 1
+grep 'VERIF   =' fix-v2/src/PatchCore.java   # 期望 x7d545182cf872605bf0a
+
+./upgrade-standalone.sh --precheck 2026.12.10-132140   # 本机条件（不联网/不动线上）
+./upgrade-standalone.sh --check    2026.12.10-132140   # 拉镜像 + 验补丁 jar（不动线上）
+./upgrade-standalone.sh            2026.12.10-132140   # 备份 → 建镜像 → 切 tag → 验收
+```
+
+期望结尾：
+
+```
+== 4/4 切 tag 并重建容器
+   {"state":"ACTIVE","code":"LICENSE_ACTIVE","edition":"STANDALONE",...}
+   ✓ 单机版授权 ACTIVE（edition=STANDALONE）
+```
+
+**验收 3 条**（单机版的 capability 是"内置节点"模式，与分布式不同）：
+
+```bash
+curl -s http://127.0.0.1:18080/api/license/status          # ACTIVE / STANDALONE
+read -rsp 'admin 密码: ' PW; echo
+TOKEN=$(curl -s -X POST http://127.0.0.1:18080/api/auth/login \
+  -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$PW\"}" \
+  | sed -n 's/.*"accessToken":"\([^"]*\)".*/\1/p'); unset PW
+curl -s http://127.0.0.1:18080/api/config/deployment/capabilities -H "Authorization: Bearer $TOKEN"
+#   期望 edition=STANDALONE、editionMatchesDeployment=true、embeddedNodes=true、externalManagedNodesAllowed=false
+curl -s http://127.0.0.1:18080/api/config/nodes -H "Authorization: Bearer $TOKEN" \
+  | grep -o '"nodeScope":"[^"]*"\|"status":"[^"]*"'        # 期望 EMBEDDED + ONLINE
+```
+
+**回滚**：`./upgrade-standalone.sh --rollback`（Flyway 单向，连数据回退用 `backups/<时间戳>/pg.sql`）。
 
 ---
 
@@ -61,19 +125,22 @@ GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh     # ghcr 拉不动时走加速器
 
 ```
 .
-├── deploy.sh              一键部署（自包含）
-├── compose.yaml           三容器栈：yiyi-media + postgres + redis
-├── pg-init.sql            建四个业务库
-├── .env.example           变量样例（deploy.sh 会自动生成 .env）
+├── deploy.sh                 一键部署（自包含，全新装）
+├── upgrade-standalone.sh     一键升级（拉库赋权后直接跑，带 --precheck / --check / --rollback）
+├── compose.yaml              三容器栈：yiyi-media + postgres + redis
+├── pg-init.sql               建四个业务库
+├── .env.example              变量样例（deploy.sh 会自动生成 .env）
 ├── files/
-│   ├── lease.jwt          占位租约
-│   └── license-public.jwk 占位公钥
-├── fix-v2/                补丁工具包
-│   ├── out/*.jar          4 个已打好的 jar（开箱可用）
-│   ├── build.sh           对其它 tag 现场打补丁
-│   ├── patch_jar2.py      注入器
-│   ├── verify_patch.py    结构校验
+│   ├── lease.jwt             占位租约
+│   └── license-public.jwk    占位公钥
+├── fix-v2/                   补丁工具包
+│   ├── out/*.jar             4 个已打好的 jar（开箱可用）+ BUILT_FOR 标记版本
+│   ├── build.sh              对其它 tag 现场打补丁（按描述符自动探测校验器类名）
+│   ├── patch_jar2.py         注入器
+│   ├── verify_patch.py       结构校验
 │   └── src/ PatchCore.java  StubClaims.java
+├── docs/
+│   └── 单机版-升级教程.md      升级/回滚/换 tag 的完整步骤
 └── README.md
 ```
 
@@ -218,16 +285,29 @@ YIYI_TELEGRAM_WEBHOOK_SECRET  YIYI_TELEGRAM_WEBHOOK_URL  YIYI_GOOGLE_CLIENT_ID
 
 ## 换版本
 
-`fix-v2/out/*.jar` 只对 `2026.12.06-191922` 有效（[可用 tag](https://github.com/qwer8856/YiYi_Media/blob/main/README.md#换版本)：
-`2026.12.06-191922` 与 `latest`，后者会漂移）。换 tag：
+`fix-v2/out/*.jar` 只对 `2026.12.10-132140` 有效（可用 tag：`2026.12.06-191922`、`2026.12.10-132140`、`latest`，后者会漂移）。
+
+**已有部署要升级**（保留数据、自动备份、可回滚）——用升级脚本，不要重装：
+
+```bash
+./upgrade-standalone.sh --precheck <新tag>   # 本机条件，不联网不动线上
+./upgrade-standalone.sh --check    <新tag>   # 拉官方镜像 + 验补丁 jar
+./upgrade-standalone.sh            <新tag>   # 备份 → 建镜像 → 切 tag → 验收
+./upgrade-standalone.sh --rollback           # 回滚
+```
+
+**全新安装或想重新构建补丁镜像**：
 
 ```bash
 ./deploy.sh --tag <新tag> --rebuild
 ```
 
-`--rebuild` 会用 `fix-v2/build.sh` 从新镜像现取 jar 打补丁。类结构若变了会报
-`入口方法没按预期命中` 并中止——这时改 `fix-v2/src/PatchCore.java` 里的
-`M5` / `M6` / `MBIND` 三个描述符常量。
+`--rebuild` 会用 `fix-v2/build.sh` 从新镜像现取 jar 打补丁；类结构若变了会报
+`入口方法没按预期命中` 并中止。此时改 `fix-v2/src/PatchCore.java` 的 `VERIF` 一个常量即可
+（`build.sh` 已按方法描述符自动探测类名，`M5` / `M6` / `MBIND` 从 1206 到 1210 未变）。
+
+> 1210 相对 1206 的变化：聚合镜像里的 jar 内容变了（`config/user/media/gateway` 四个 app.jar 与分布式版逐字节相同），
+> 校验器类名从 `xa54b03725f00f0195ad1` 重混淆为 `x7d545182cf872605bf0a`。
 
 ---
 
@@ -259,7 +339,7 @@ YIYI_TELEGRAM_WEBHOOK_SECRET  YIYI_TELEGRAM_WEBHOOK_URL  YIYI_GOOGLE_CLIENT_ID
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock alpine/git true   # 忽略
 ```
 
-更简单：`YIYI_IMAGE_PREFIX=ghcr.io/yiyi-product YIYI_IMAGE_SUFFIX=2026.12.06-191922` 写进
+更简单：`YIYI_IMAGE_PREFIX=ghcr.io/yiyi-product YIYI_IMAGE_SUFFIX=2026.12.10-132140` 写进
 `.env` 覆盖镜像名（官方镜像本地还有，不会重新拉），再 `./deploy.sh up`。
 
 ---
@@ -274,7 +354,7 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock alpine/git true   #
 | 形态 | 默认镜像前缀 | Hub 上有没有 |
 |---|---|---|
 | v2 分布式（`main` 分支） | `gongjuren8856` | ✅ 5 个应用镜像 |
-| v1 单机版（本分支） | `gongjuren8856` | ✅ `standalone:1206`（2.13 GB） |
+| v1 单机版（本分支） | `gongjuren8856` | ✅ `standalone:1210`（2.13 GB） |
 | v3 多机（`v3-multi-host` 分支） | `gongjuren8856` | ✅ 与 v2 同一批镜像 |
 
 `./deploy.sh up` 会直接从 Docker Hub 拉，零构建。
