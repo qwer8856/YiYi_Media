@@ -310,6 +310,26 @@ docker exec -i yiyi-postgres psql -U yiyi -d postgres < backups/<时间戳>/pg.s
 必要条件只有一条：**`.env` 必须带过去**（`YIYI_CREDENTIAL_MASTER_KEY` / `YIYI_MFA_SECRET_KEY` 丢了不可恢复）。
 ---
 
+## 打包 / 推送镜像
+
+补丁镜像可以在本机构建后推到自己的仓库，供其它机器直接拉：
+
+```bash
+# 推到 Docker Hub（先 docker login）
+./package-images.sh push --registry gongjuren8856 --tag 2026.12.10-132140 --alias 1210
+
+# 离线包（内网/无外网机器）
+./package-images.sh save --tag 2026.12.10-132140          # -> dist/yiyi-images-<tag>.tar + .sha256 + .manifest.txt
+./package-images.sh load dist/yiyi-images-2026.12.10-132140.tar
+
+# 远端校验
+./package-images.sh verify --registry gongjuren8856 --tag 2026.12.10-132140
+```
+
+五个镜像：`config user media gateway frontend`。推送后把 `.env` 的 `YIYI_IMAGE_PREFIX` 设成命名空间、
+`YIYI_IMAGE_SUFFIX` 设成 tag（或短别名）即可，`compose.yaml` 不用改。
+
+---
 ## 用自己打包的镜像部署
 
 默认从 `ghcr.io` 拉官方镜像再本地打补丁。想用自己的镜像（私有仓库 / 完全离线），见

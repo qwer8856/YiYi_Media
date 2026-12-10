@@ -25,3 +25,4 @@ fix-v2/.deploy/
 
 # 升级脚本产生的备份（pg.sql 可能几百 MB）
 backups/
+dist/
