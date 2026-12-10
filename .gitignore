@@ -22,3 +22,6 @@ desktop.ini
 fix-v2/work/
 fix-v2/.deploy/
 *.tmp
+
+# 升级脚本产生的备份（pg.sql 可能几百 MB）
+backups/

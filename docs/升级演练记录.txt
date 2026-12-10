@@ -1,0 +1,69 @@
+=== 升级演练记录：2026.12.06-191922 → 2026.12.10-132140 ===
+环境：Windows 10/11 + Docker Desktop（bridge 网络，3808x 端口）
+演练时间：2026-12-10 14:31 ~ 14:39
+
+--- 0) 演练目的 ---
+用官方旧镜像造一套「旧版本 + 旧数据库」，再跑 upgrade.ps1 升到 1210，确认：
+  1. 升级脚本能否在「类结构/镜像/数据」三方面都走通
+  2. Flyway 是否自动前进、数据是否保留
+  3. 出问题时能否回滚、回滚后数据是否还在
+
+--- 1) 造旧栈（官方 1206 原版镜像，未打补丁）---
+docker compose -f work/upg/compose-1206.yaml up -d
+7 个容器全部 healthy（pg / redis / agent / config / user / media / gateway）
+
+升级前授权状态（这正是厂商改 kid 白名单后的真实表现）：
+  38085 {"state":"INVALID","code":"LICENSE_KEY_ID_MISSING","message":"许可证缺少签名密钥标识"}
+  38082 / 38083 / 38086 同上
+旧栈上尝试建管理员：HTTP 403 + LICENSE_KEY_ID_MISSING（授权门禁挡住了）
+
+升级前 Flyway 版本：
+  yiyi_config = 169      yiyi_user = 321      yiyi_media = 450
+升级前表数量：
+  yiyi_config 24 张      yiyi_user 64 张      yiyi_media 108 张
+
+--- 2) 跑升级（upgrade.ps1 -To 2026.12.10-132140）---
+== 0/6 前置检查   当前 tag 2026.12.06-191922 → 目标 2026.12.10-132140
+== 1/6 体检       拉 4 个 1210 官方镜像 + 取出 app.jar
+== 2/6 备份       pg_dumpall -> backups/20261210-143303/pg.sql（666 KB）
+== 3/6 建镜像     yiyi-crack/{config,user,media,gateway,frontend}:2026.12.10-132140
+== 4/6 切 tag     容器 Recreate → Started
+== 5/6 验收
+   38085 state=ACTIVE edition=DISTRIBUTED maxStorage=2147483647
+   38082 state=ACTIVE edition=DISTRIBUTED maxStorage=2147483647
+   38083 state=ACTIVE edition=DISTRIBUTED maxStorage=2147483647
+   38086 state=ACTIVE edition=DISTRIBUTED maxStorage=2147483647
+   flyway yiyi_config = 171    yiyi_user = 323    yiyi_media = 452
+== 6/6 完成
+
+即：config +2、user +2、media +2 个迁移自动执行，没有手工改表。
+
+--- 3) 升级后功能验证 ---
+建管理员：HTTP 201；登录：HTTP 200（token 拿到）
+capabilities：editionMatchesDeployment=true, externalManagedNodesAllowed=true
+建 Storage 节点：HTTP 200, nodeId=node-af00e4566cf2, status=PENDING
+数据快照：yiyi_user 71 张表、yiyi_config 26 张表、节点 1 行、用户 1 行
+
+--- 4) 回滚演练（upgrade.ps1 -Rollback -To 2026.12.06-191922）---
+compose 镜像 tag 切回 yiyi-crack/*:2026.12.06-191922（本次演练的旧镜像是官方原版，
+脚本按「没有 :rollback-<tag> 就用官方镜像顶替」处理，并打印告警）
+回滚后授权状态：四个服务 state=INVALID code=LICENSE_KEY_ID_MISSING
+   ← 这正是预期：官方 1206 没有补丁，回滚确实生效了
+回滚后数据：
+  t_user_account: 1|admin          （还在）
+  t_config_managed_node: storage-1 （还在）
+Flyway 版本仍是 171 / 323 / 452（单向迁移，不倒退）
+
+--- 5) 再升一次（幂等验证）---
+upgrade.ps1 -To 2026.12.10-132140
+四服务 ACTIVE；admin 用原密码登录 HTTP 200；storage-1 节点仍在；Flyway 仍 171/323/452
+
+--- 6) 结论 ---
+* 升级动作 = 换补丁 jar → 换镜像 tag → 让服务自己跑 Flyway，数据目录原地不动
+* 实测 Flyway 自动前进（169→171 / 321→323 / 450→452），用户与节点数据跨升级、跨回滚都保留
+* 回滚可用；但库结构不倒退，要连数据回退只能用 backups/<时间戳>/pg.sql
+* 升级脚本里踩到并修掉的三个坑（都已修好在仓库里）：
+    1) PowerShell 里 $img 与 $IMG 是同一个变量（大小写不敏感），会互相覆盖 → 改用 $srcImg
+    2) 容器名过滤 'pg' 会命中 upg-agent → 改 'pg$'
+    3) Dockerfile 用数组 | Set-Content -NoNewline 会把两行粘成一行 → 显式 "`n" 拼接
+* 演练用它自己的 compose（bridge + 3808x），生产用 compose.yaml（host + 1808x），升级逻辑同一条

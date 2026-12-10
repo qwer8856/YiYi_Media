@@ -1,10 +1,12 @@
-# YiYi Media v2 分布式 —— 1203 授权绕过补丁 + 全新部署包
+# YiYi Media v2 分布式 —— 1210 授权绕过补丁 + 全新部署包
 
-面向 `ghcr.io/yiyi-product/yiyi-media-*:2026.12.06-191922`（Spring Boot 4.0.8 / Java 21）。
+面向 `ghcr.io/yiyi-product/yiyi-media-*:2026.12.10-132140`（Spring Boot 4.0.8 / Java 21）。
 一条命令把这套分布式控制面装起来，或把已有的旧版本升上来。
 
-> 本仓库只做两件事：**给 1203 的四个 Java 服务打补丁**、**用补丁镜像起一套完整栈**。
+> 本仓库只做两件事：**给 1210 的四个 Java 服务打补丁**、**用补丁镜像起一套完整栈**。
 > 不动原生库 `libyiyi_license_native.so`，不注入动态库，不改 license-agent。
+>
+> 已部署 1206/1203 的，看 [`docs/升级指南.md`](docs/升级指南.md)：`./upgrade.sh 2026.12.10-132140` 一条命令升上来（自动备份 + 可秒级回滚）。
 
 ---
 
@@ -112,7 +114,7 @@ files/                   占位 lease.jwt / license-public.jwk
 
 ## 补丁做了什么
 
-1206 的授权判定在 Java 层有三个入口，全部短路：
+1210 的授权判定在 Java 层有三个入口，全部短路：
 
 ```
 LicenseVerifier.verify(...)                      -> 桩，返回 ACTIVE
@@ -190,13 +192,29 @@ files/license-public.jwk                # 同上
 
 ## 换版本
 
-`fix-v2/out/*.jar` 只对 `2026.12.06-191922` 有效。换 tag：
+`fix-v2/out/*.jar` 只对 `2026.12.10-132140` 有效。换 tag 有两条路：
+
+**A. 已有部署要升级（推荐）** —— 保留数据、自动备份、可回滚：
+
+```bash
+./upgrade.sh 2026.12.10-132140        # 六步走：体检 → 备份 → 建镜像 → 切 tag → 验收 → 收尾
+./upgrade.sh --check 2026.12.10-132140   # 只体检，不动线上
+./upgrade.sh --rollback                  # 回滚到上一版
+```
+
+细节与回滚 Caveat 见 [`docs/升级指南.md`](docs/升级指南.md)。
+
+**B. 全新部署或想重打一遍**：
 
 ```bash
 ./deploy.sh --tag <新tag> --rebuild
 ```
 
-`--rebuild` 用 `fix-v2/build.sh` 从新镜像现取 jar 打补丁。类结构变了会报 `入口方法没按预期命中` 并中止，不会产出坏包——这时改 `fix-v2/src/PatchCore.java` 里的 `M5` / `M6` / `MBIND` 三个描述符常量。
+`--rebuild` 用 `fix-v2/build.sh` 从新镜像现取 jar 打补丁。类结构变了会报 `入口方法没按预期命中` 并中止，不会产出坏包。
+
+> **1210 只需要改一个常量**：校验器类从 `xa54b03725f00f0195ad1` 重混淆为 `x7d545182cf872605bf0a`，
+> 方法名也全换了，但 `M5` / `M6` / `MBIND` 三个描述符常量**没变** —— 改 `fix-v2/src/PatchCore.java` 的 `VERIF` 即可。
+> 另外 1210 的 fat jar 位置从 `/opt/yiyi/services/*.jar` 变成了 `/app/app.jar`（`deploy.sh` / `upgrade.sh` 已跟进）。
 
 ---
 

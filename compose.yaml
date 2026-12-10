@@ -1,7 +1,7 @@
 name: yiyi
 
 # ─────────────────────────────────────────────────────────────────────────────
-# YiYi Media v2 分布式（控制面同机）—— 全新服务器部署用
+# YiYi Media v2 分布式（控制面同机）—— 2026.12.10-132140，全新服务器部署用
 # 配套：deploy.sh 一键脚本、fix-v2/ 补丁包、README.md 说明
 #
 # 特点：
@@ -70,7 +70,7 @@ services:
       - ${YIYI_BASE}/agent-stub/agent.py:/agent.py:ro
 
   config:
-    image: ${YIYI_IMAGE_PREFIX:-gongjuren8856}/config:${YIYI_IMAGE_SUFFIX:-1206}
+    image: ${YIYI_IMAGE_PREFIX:-yiyi-crack}/config:${YIYI_IMAGE_SUFFIX:-2026.12.10-132140}
     container_name: yiyi-config
     restart: unless-stopped
     network_mode: host
@@ -95,7 +95,7 @@ services:
       redis:    { condition: service_healthy }
 
   user:
-    image: ${YIYI_IMAGE_PREFIX:-gongjuren8856}/user:${YIYI_IMAGE_SUFFIX:-1206}
+    image: ${YIYI_IMAGE_PREFIX:-yiyi-crack}/user:${YIYI_IMAGE_SUFFIX:-2026.12.10-132140}
     container_name: yiyi-user
     restart: unless-stopped
     network_mode: host
@@ -120,7 +120,7 @@ services:
       redis:    { condition: service_healthy }
 
   media:
-    image: ${YIYI_IMAGE_PREFIX:-gongjuren8856}/media:${YIYI_IMAGE_SUFFIX:-1206}
+    image: ${YIYI_IMAGE_PREFIX:-yiyi-crack}/media:${YIYI_IMAGE_SUFFIX:-2026.12.10-132140}
     container_name: yiyi-media
     restart: unless-stopped
     network_mode: host
@@ -143,7 +143,7 @@ services:
       postgres: { condition: service_healthy }
 
   gateway:
-    image: ${YIYI_IMAGE_PREFIX:-gongjuren8856}/gateway:${YIYI_IMAGE_SUFFIX:-1206}
+    image: ${YIYI_IMAGE_PREFIX:-yiyi-crack}/gateway:${YIYI_IMAGE_SUFFIX:-2026.12.10-132140}
     container_name: yiyi-gateway
     restart: unless-stopped
     network_mode: host
@@ -163,7 +163,7 @@ services:
       user:   { condition: service_started }
 
   frontend:
-    image: ${YIYI_IMAGE_PREFIX:-gongjuren8856}/frontend:${YIYI_IMAGE_SUFFIX:-1206}
+    image: ${YIYI_IMAGE_PREFIX:-yiyi-crack}/frontend:${YIYI_IMAGE_SUFFIX:-2026.12.10-132140}
     container_name: yiyi-frontend
     restart: unless-stopped
     network_mode: host

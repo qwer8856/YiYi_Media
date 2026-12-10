@@ -24,7 +24,7 @@ set -euo pipefail
 VERSION="2026-12-03.1"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE="$HERE"
-TAG="2026.12.06-191922"
+TAG="2026.12.10-132140"
 ADVERTISE_IP=""
 REBUILD=0
 NOBUILD=0
@@ -68,9 +68,10 @@ env_get() {
 # 补丁镜像的前缀：默认 gongjuren8856，可用 --registry 换成自己的仓库。
 # 已有 .env 时优先沿用里面的值，避免 save/load 与实际部署对不上。
 IMG="${REGISTRY:-$(env_get YIYI_IMAGE_PREFIX)}"
-[[ -n "$IMG" ]] || IMG="gongjuren8856"
+[[ -n "$IMG" ]] || IMG="yiyi-crack"
 IMG_SUFFIX="$(env_get YIYI_IMAGE_SUFFIX)"
-[[ -n "$IMG_SUFFIX" ]] || IMG_SUFFIX="1206"
+# 镜像 tag 直接用官方 tag（2026.12.10-132140），避免「短版本号 vs 完整 tag」记混
+[[ -n "$IMG_SUFFIX" ]] || IMG_SUFFIX="$TAG"
 OFFICIAL="ghcr.io/yiyi-product"
 
 # 三个基础镜像也可以换成自己的（镜像仓库不可达 / 完全离线时）
@@ -292,9 +293,19 @@ build_images() {
   done
   rm -rf "$ctx"
 
-  # 前端：1203 官方 nginx 反代写死 127.0.0.1:18086，本方案是 host 网络，正好对上
-  docker tag "$OFFICIAL/yiyi-media-frontend:$TAG" "$IMG/frontend:$IMG_SUFFIX"
-  ok "$IMG/frontend:$IMG_SUFFIX（官方镜像改 tag，host 网络下不需改写 nginx）"
+  # 前端：官方 nginx 反代写死 127.0.0.1:18086（host 网络下正好对上，不用改）；
+  # 但 1210 的 location / 会代理到 gateway 的 /_internal/portal，没配门户时 gateway 返 404，
+  # 而 nginx 只把 502/503/504 回落官方 SPA —— 根路径会 404、健康检查失败。把 404 一并纳入回落。
+  local fctx; fctx=$(mktemp -d)
+  cat > "$fctx/Dockerfile" <<'FE'
+ARG BASE
+FROM ${BASE}
+RUN sed -i 's|error_page 502 503 504 = @official_spa;|error_page 404 502 503 504 = @official_spa;|' /etc/nginx/conf.d/default.conf
+FE
+  docker build -q --build-arg BASE="$OFFICIAL/yiyi-media-frontend:$TAG" \
+    -t "$IMG/frontend:$IMG_SUFFIX" -f "$fctx/Dockerfile" "$fctx" >/dev/null
+  rm -rf "$fctx"
+  ok "$IMG/frontend:$IMG_SUFFIX（官方镜像 + 404 回落官方 SPA）"
 }
 
 # ---------------------------------------------------------------------- 起

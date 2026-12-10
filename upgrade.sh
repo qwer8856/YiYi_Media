@@ -1,0 +1,208 @@
+#!/usr/bin/env bash
+# ─────────────────────────────────────────────────────────────────────────────
+# upgrade.sh —— 把已部署的 yiyi-media 从旧 tag 升到新 tag（保留数据，可回滚）
+#
+#   ./upgrade.sh                       # 升到 .env 里的 YIYI_BASE_TAG
+#   ./upgrade.sh 2026.12.10-132140     # 升到指定 tag
+#   ./upgrade.sh --check 2026.12.10-132140   # 只体检（拉镜像 + 验类结构），不动线上
+#   ./upgrade.sh --rollback           # 回滚到上一个 tag（用 backups/ 里记录的镜像名）
+#
+# 设计原则：
+#   1. 先失败，后动手：新 tag 的类结构先验证（补丁命中数不对就退出，线上一点不动）
+#   2. 先备份，后升级：.env / pg_dumpall / uploads / license 全量进 backups/<时间戳>/
+#   3. 旧镜像保留：旧 tag 的镜像改名成 <prefix>/<svc>:rollback-<旧tag>，回滚是秒级
+#   4. 数据库靠 Flyway 自动前进，不手工改表；升完打印各库 flyway 版本变化
+# ─────────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+cd "$(dirname "$0")"
+
+BASE="$(pwd)"
+DC="docker compose -f $BASE/compose.yaml --env-file $BASE/.env"
+SERVICES="config user media gateway"
+STATE="$BASE/data/upgrade-state.env"        # 记录当前 tag / 上一个 tag
+BACKUPS="$BASE/backups"
+
+say()  { printf '\n\033[36m== %s\033[0m\n' "$*"; }
+ok()   { printf '   \033[32m✓\033[0m %s\n' "$*"; }
+warn() { printf '   \033[33m!\033[0m %s\n' "$*"; }
+die()  { printf '\n\033[31m!! %s\033[0m\n' "$*" >&2; exit 1; }
+
+env_get() { grep -E "^$1=" "$BASE/.env" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
+env_set() {
+  local k="$1" v="$2"
+  if grep -qE "^$k=" "$BASE/.env"; then
+    sed -i.bak "s|^$k=.*|$k=$v|" "$BASE/.env" && rm -f "$BASE/.env.bak"
+  else
+    printf '%s=%s\n' "$k" "$v" >> "$BASE/.env"
+  fi
+}
+
+# ------------------------------------------------------------------ 参数
+MODE="upgrade"; NEW_TAG=""
+for a in "$@"; do
+  case "$a" in
+    --check)    MODE="check"; shift ;;
+    --rollback) MODE="rollback"; shift ;;
+    -*)         die "未知参数: $a" ;;
+    *)          NEW_TAG="$a" ;;
+  esac
+done
+
+[[ -f "$BASE/.env" ]] || die "缺 .env（全新部署请用 ./deploy.sh）"
+IMG="${YIYI_IMAGE_PREFIX:-$(env_get YIYI_IMAGE_PREFIX)}"
+[[ -n "$IMG" ]] || IMG="yiyi-crack"
+CUR_TAG="$(env_get YIYI_BASE_TAG)"
+[[ -n "$CUR_TAG" ]] || CUR_TAG="$(env_get YIYI_IMAGE_SUFFIX)"
+[[ -n "$NEW_TAG" ]] || NEW_TAG="$(env_get YIYI_BASE_TAG)"
+[[ -n "$NEW_TAG" ]] || die "没指定目标 tag"
+OFFICIAL="ghcr.io/yiyi-product"
+
+pull_img() {
+  local img="$1"
+  docker image inspect "$img" >/dev/null 2>&1 && { ok "$img（本地已有）"; return 0; }
+  local i
+  for i in 1 2 3; do docker pull "$img" >/dev/null 2>&1 && { ok "$img（已拉取）"; return 0; }; sleep 5; done
+  die "拉取失败: $img"
+}
+
+# ------------------------------------------------------------------ 回滚
+if [[ "$MODE" == "rollback" ]]; then
+  say "回滚"
+  [[ -f "$STATE" ]] || die "缺 $STATE（没做过升级？）"
+  PREV="$(grep '^PREV_TAG=' "$STATE" | cut -d= -f2-)"
+  [[ -n "$PREV" ]] || die "state 里没有上一版 tag"
+  for s in $SERVICES frontend; do
+    docker image inspect "$IMG/$s:rollback-$PREV" >/dev/null 2>&1 \
+      && docker tag "$IMG/$s:rollback-$PREV" "$IMG/$s:$PREV" \
+      || die "缺回滚镜像 $IMG/$s:rollback-$PREV"
+  done
+  env_set YIYI_IMAGE_SUFFIX "$PREV"
+  env_set YIYI_BASE_TAG "$PREV"
+  $DC up -d
+  ok "已回到 $PREV（数据库若已被新版本 Flyway 前进过，不会自动倒退——见 docs/升级指南.md 的回滚段）"
+  exit 0
+fi
+
+say "0/6 前置检查"
+ok "当前 tag: ${CUR_TAG:-<未知>}   目标 tag: $NEW_TAG   镜像前缀: $IMG"
+[[ "$NEW_TAG" == "$CUR_TAG" ]] && warn "目标与当前相同，等于原地重建（幂等，不会动数据）"
+
+# ------------------------------------------------------------------ 1 体检
+say "1/6 体检：拉新镜像 + 验证补丁类结构（不动线上）"
+for s in $SERVICES; do pull_img "$OFFICIAL/yiyi-media-$s:$NEW_TAG"; done
+pull_img "$OFFICIAL/yiyi-media-frontend:$NEW_TAG"
+
+TMP="$(mktemp -d)"
+for s in $SERVICES; do
+  cid=$(docker create "$OFFICIAL/yiyi-media-$s:$NEW_TAG")
+  docker cp "$cid:/app/app.jar" "$TMP/$s.orig.jar" >/dev/null
+  docker rm "$cid" >/dev/null
+  if [[ -f "$BASE/fix-v2/out/$s.jar" ]] && [[ "$NEW_TAG" == "$(env_get YIYI_BASE_TAG)" ]]; then
+    ok "$s 用现成 fix-v2/out/$s.jar"
+  else
+    ( cd "$BASE/fix-v2" && SRC="$TMP/$s.orig.jar" OUT="$TMP/$s.jar" bash build.sh >"$TMP/$s.log" 2>&1 ) \
+      || { tail -25 "$TMP/$s.log"; die "$s 打补丁失败（类结构可能又变了：先改 fix-v2/src/PatchCore.java 的 VERIF/M5/M6/MBIND）"; }
+    grep -Eq '5arg=[1-9]' "$TMP/$s.log" || { tail -25 "$TMP/$s.log"; die "$s: 5 参入口没命中"; }
+    grep -q '6arg=1'      "$TMP/$s.log" || { tail -25 "$TMP/$s.log"; die "$s: 6 参入口没命中"; }
+    grep -q 'bind=1'      "$TMP/$s.log" || { tail -25 "$TMP/$s.log"; die "$s: 绑定层没命中"; }
+    ok "$s 补丁命中 5arg=$(grep -o '5arg=[0-9]*' "$TMP/$s.log" | head -1 | cut -d= -f2) 6arg=1 bind=1"
+  fi
+done
+[[ "$MODE" == "check" ]] && { say "体检通过，未改动线上"; rm -rf "$TMP"; exit 0; }
+
+# ------------------------------------------------------------------ 2 备份
+say "2/6 备份（.env / 数据库 / 上传 / license）"
+STAMP="$(date +%Y%m%d-%H%M%S)"; BAK="$BACKUPS/$STAMP"; mkdir -p "$BAK"
+cp "$BASE/.env" "$BAK/env.bak"
+[[ -f "$BASE/files/license-public.jwk" ]] && cp "$BASE/files/license-public.jwk" "$BAK/"
+[[ -d "$BASE/data/license" ]] && tar czf "$BAK/license.tar.gz" -C "$BASE/data" license 2>/dev/null || true
+[[ -d "$BASE/data/config/uploads" ]] && tar czf "$BAK/uploads.tar.gz" -C "$BASE/data/config" uploads 2>/dev/null || true
+if docker ps --format '{{.Names}}' | grep -q '^yiyi-postgres$'; then
+  docker exec yiyi-postgres pg_dumpall -U "$(env_get YIYI_DB_USER || echo yiyi)" > "$BAK/pg.sql" \
+    && ok "pg_dumpall -> backups/$STAMP/pg.sql ($(du -h "$BAK/pg.sql" | cut -f1))"
+else
+  warn "postgres 未运行，跳过数据库 dump（首次部署可忽略）"
+fi
+printf 'PREV_TAG=%s\n' "${CUR_TAG}" > "$STATE.cur"
+ok "备份目录: backups/$STAMP"
+
+# ------------------------------------------------------------------ 3 建镜像
+say "3/6 构建新 tag 的补丁镜像"
+for s in $SERVICES; do
+  src="$TMP/$s.jar"; [[ -f "$BASE/fix-v2/out/$s.jar" ]] && src="$BASE/fix-v2/out/$s.jar"
+  ctx="$(mktemp -d)"; cp "$src" "$ctx/app.jar"
+  buser=$(docker inspect --format '{{.Config.User}}' "$OFFICIAL/yiyi-media-$s:$NEW_TAG" | tr -d '\r')
+  if [[ -n "$buser" ]]; then
+    printf 'FROM %s\nUSER root\nCOPY app.jar /app/app.jar\nRUN chown -R %s /app/app.jar\nUSER %s\n' \
+      "$OFFICIAL/yiyi-media-$s:$NEW_TAG" "$buser" "$buser" > "$ctx/Dockerfile"
+  else
+    printf 'FROM %s\nUSER root\nCOPY app.jar /app/app.jar\n' "$OFFICIAL/yiyi-media-$s:$NEW_TAG" > "$ctx/Dockerfile"
+  fi
+  docker build -q -t "$IMG/$s:$NEW_TAG" -f "$ctx/Dockerfile" "$ctx" >/dev/null
+  rm -rf "$ctx"
+  ok "$IMG/$s:$NEW_TAG"
+done
+fctx="$(mktemp -d)"
+cat > "$fctx/Dockerfile" <<'FE'
+ARG BASE
+FROM ${BASE}
+RUN sed -i 's|error_page 502 503 504 = @official_spa;|error_page 404 502 503 504 = @official_spa;|' /etc/nginx/conf.d/default.conf
+FE
+docker build -q --build-arg BASE="$OFFICIAL/yiyi-media-frontend:$NEW_TAG" \
+  -t "$IMG/frontend:$NEW_TAG" -f "$fctx/Dockerfile" "$fctx" >/dev/null
+rm -rf "$fctx"; ok "$IMG/frontend:$NEW_TAG"
+
+# 旧镜像留一条回滚标签
+if [[ -n "$CUR_TAG" && "$CUR_TAG" != "$NEW_TAG" ]]; then
+  for s in $SERVICES frontend; do
+    docker image inspect "$IMG/$s:$CUR_TAG" >/dev/null 2>&1 \
+      && docker tag "$IMG/$s:$CUR_TAG" "$IMG/$s:rollback-$CUR_TAG" \
+      && ok "回滚镜像 $IMG/$s:rollback-$CUR_TAG"
+  done
+fi
+
+# ------------------------------------------------------------------ 4 起
+say "4/6 切到新 tag 并启动（数据库由 Flyway 自动前进）"
+env_set YIYI_IMAGE_SUFFIX "$NEW_TAG"
+env_set YIYI_BASE_TAG "$NEW_TAG"
+$DC up -d
+for p in 18085 18082 18083 18086; do
+  printf '   %-6s ' "$p"
+  for i in $(seq 1 60); do
+    curl -s --max-time 3 "http://127.0.0.1:$p/api/license/status" 2>/dev/null | grep -q '"state"' && { echo "就绪"; break; }
+    printf '.'; sleep 3
+  done
+done
+
+# ------------------------------------------------------------------ 5 验收
+say "5/6 验收"
+bad=0
+for p in 18085 18082 18083 18086; do
+  r="$(curl -s --max-time 5 "http://127.0.0.1:$p/api/license/status" || true)"
+  printf '   %-6s %s\n' "$p" "${r:0:120}"
+  grep -q '"state":"ACTIVE"' <<<"$r" || bad=1
+done
+[[ $bad -eq 0 ]] || die "有服务不是 ACTIVE —— 回滚: ./upgrade.sh --rollback"
+ok "四个服务 ACTIVE"
+
+if docker ps --format '{{.Names}}' | grep -q '^yiyi-postgres$'; then
+  for db in yiyi_config yiyi_user yiyi_media; do
+    v="$(docker exec yiyi-postgres psql -U "$(env_get YIYI_DB_USER || echo yiyi)" -d "$db" -tAc \
+         'select max(version) from flyway_schema_history' 2>/dev/null | tr -d ' ' || true)"
+    echo "   flyway $db = ${v:-<未知>}"
+  done
+fi
+
+# ------------------------------------------------------------------ 6 收尾
+say "6/6 完成"
+printf 'PREV_TAG=%s\nCUR_TAG=%s\nSTAMP=%s\n' "${CUR_TAG}" "$NEW_TAG" "$STAMP" > "$STATE"
+rm -rf "$TMP"
+cat <<EOF
+
+   已升级到 $NEW_TAG
+   备份      backups/$STAMP/（pg.sql + env.bak + uploads/license tar）
+   回滚      ./upgrade.sh --rollback
+   注意      Flyway 是单向迁移：回滚镜像能起来，但库结构不会倒退；
+             要连数据一起回退，用 pg.sql 恢复（见 docs/升级指南.md）
+
+EOF

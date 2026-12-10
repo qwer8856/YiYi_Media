@@ -20,8 +20,8 @@ JDK_IMAGE="${JDK_IMAGE:-eclipse-temurin:21-jdk}"
 PY_IMAGE="${PY_IMAGE:-python:3.11-slim}"
 
 [[ -f "$SRC" ]] || { echo "!! 找不到原始包: $SRC（用 SRC=... 指定）" >&2; exit 1; }
-[[ -f "stub/com/YiYi/license/core/LicenseVerifier.class" ]] \
-  || { echo "!! 缺 stub/com/YiYi/license/core/LicenseVerifier.class" >&2; exit 1; }
+[[ -f "stub/LicenseVerifier.java" ]] \
+  || { echo "!! 缺 stub/LicenseVerifier.java" >&2; exit 1; }
 
 rm -rf work
 mkdir -p out work/src/com/YiYi/license/core work/build work/corepatch \
@@ -63,12 +63,16 @@ for f in inner.jar spring-core.jar corepatch_src.class runtime_src.class; do
 done
 echo "   抽取完成：inner.jar / spring-core.jar / corepatch_src.class / runtime_src.class"
 
-echo "== 2/5 编译 StubClaims + PatchCore"
-docker run --rm -v "$PWD/work:/w" "$JDK_IMAGE" sh -c '
+echo "== 2/5 编译 StubClaims + LicenseVerifier 桩 + PatchCore"
+# LicenseVerifier 桩从源码编（而不是拷 stub/ 里的预编译 class）：
+# 它的签名可能随版本变（例如 LicenseValidation 构造器变），源码编译能立刻暴露不匹配。
+docker run --rm -v "$PWD/work:/w" -v "$PWD/stub:/stub:ro" "$JDK_IMAGE" sh -c '
   set -e
   cd /w
-  javac -cp inner.jar:spring-core.jar -d build src/com/YiYi/license/core/StubClaims.java src/PatchCore.java
+  javac -cp inner.jar:spring-core.jar -d build \
+        src/com/YiYi/license/core/StubClaims.java /stub/LicenseVerifier.java src/PatchCore.java
   echo "javac ok"
+  ls -l build/com/YiYi/license/core/
 '
 
 echo "== 3/5 改写校验入口 + 绑定层"
@@ -83,7 +87,7 @@ docker run --rm -v "$PWD/work:/w" "$JDK_IMAGE" sh -c '
   ls -la override/com/YiYi/license/core/
 '
 
-cp stub/com/YiYi/license/core/LicenseVerifier.class work/override/com/YiYi/license/core/
+cp work/build/com/YiYi/license/core/LicenseVerifier.class work/override/com/YiYi/license/core/
 
 echo "== 4/5 注入内层 jar（内层 jar 强制 ZIP_STORED）"
 # 注意：目标文件不存在时 docker 会把 -v 的源当成目录建出来，所以挂目录再改名
