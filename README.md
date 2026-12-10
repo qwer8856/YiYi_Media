@@ -206,7 +206,7 @@ files/license-public.jwk                # 同上
 拉镜像 / 建镜像 / `pg_dumpall` / `tar` 全程有进度：TTY 下单行滚动「耗时 + 层进度或已写入体积」，
 输出被重定向到日志时每 10 秒打一行心跳，失败才把日志打出来。
 
-逐步 SOP（含验收 5 项、回滚、下次换 tag 的处置）见 [`docs/升级操作手册.md`](docs/升级操作手册.md)；原理与 Caveat 见 [`docs/升级指南.md`](docs/升级指南.md)。
+**克隆部署三步走**（拉库 → 赋权 → 一键升级）见 [`docs/升级速查.md`](docs/升级速查.md)；逐步 SOP（验收 5 项、回滚、换 tag 处置）见 [`docs/升级操作手册.md`](docs/升级操作手册.md)；原理与 Caveat 见 [`docs/升级指南.md`](docs/升级指南.md)。
 
 **B. 全新部署或想重打一遍**：
 
