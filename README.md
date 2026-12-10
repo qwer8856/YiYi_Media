@@ -198,8 +198,9 @@ files/license-public.jwk                # 同上
 
 ```bash
 ./upgrade.sh 2026.12.10-132140        # 六步走：体检 → 备份 → 建镜像 → 切 tag → 验收 → 收尾
-./upgrade.sh --check 2026.12.10-132140   # 只体检，不动线上
-./upgrade.sh --rollback                  # 回滚到上一版
+./upgrade.sh --precheck 2026.12.10-132140  # 本机自检（不联网/不动线上）：缺什么一次说清
+./upgrade.sh --check 2026.12.10-132140     # 拉镜像 + 验补丁命中，仍不动线上
+./upgrade.sh --rollback                    # 回滚到上一版
 ```
 
 细节与回滚 Caveat 见 [`docs/升级指南.md`](docs/升级指南.md)。

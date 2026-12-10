@@ -42,6 +42,7 @@ MODE="upgrade"; NEW_TAG=""
 for a in "$@"; do
   case "$a" in
     --check)    MODE="check"; shift ;;
+    --precheck) MODE="precheck"; shift ;;
     --rollback) MODE="rollback"; shift ;;
     -*)         die "未知参数: $a" ;;
     *)          NEW_TAG="$a" ;;
@@ -84,6 +85,76 @@ if [[ "$MODE" == "rollback" ]]; then
 fi
 
 say "0/6 前置检查"
+
+# ---- 本机自检（不联网、不动线上）：老部署能不能直接吃这套脚本，全在这一步暴露 ----
+precheck() {
+  local bad=0
+  command -v docker >/dev/null 2>&1 || { warn "没有 docker"; bad=1; }
+  if docker compose version >/dev/null 2>&1; then ok "docker + compose v2 可用"; else warn "没有 docker compose v2"; bad=1; fi
+  [[ -f "$BASE/compose.yaml" ]] || { warn "缺 compose.yaml"; bad=1; }
+
+  # .env 里必须有版本号，否则脚本不知道「当前是哪一版」
+  if ! grep -qE '^(YIYI_BASE_TAG|YIYI_IMAGE_SUFFIX)=' "$BASE/.env" 2>/dev/null; then
+    warn ".env 里没有 YIYI_BASE_TAG / YIYI_IMAGE_SUFFIX（当前 tag 未知）"
+    bad=1
+  else
+    ok ".env 版本号: tag=$(env_get YIYI_BASE_TAG)  suffix=$(env_get YIYI_IMAGE_SUFFIX)"
+  fi
+
+  # 补丁素材：要么有成品的 out/*.jar，要么有能现打的 build.sh + 源码
+  local have_out=1
+  for s in $SERVICES; do [[ -f "$BASE/fix-v2/out/$s.jar" ]] || have_out=0; done
+  local can_build=1
+  for f in fix-v2/build.sh fix-v2/src/PatchCore.java fix-v2/src/StubClaims.java \
+           fix-v2/stub/LicenseVerifier.java fix-v2/patch_jar2.py fix-v2/verify_patch.py; do
+    [[ -f "$BASE/$f" ]] || can_build=0
+  done
+  if [[ $have_out -eq 1 ]]; then ok "fix-v2/out 四个补丁 jar 齐全"
+  elif [[ $can_build -eq 1 ]]; then ok "fix-v2 源码齐全（可对任意 tag 现打）"
+  else
+    warn "fix-v2 不完整：既没有 out/*.jar，也打不了补丁"
+    bad=1
+  fi
+
+  # compose 里的镜像必须是变量形式，否则改 .env 不会生效（升级会「看起来成功、其实没换镜像」）
+  if [[ -f "$BASE/compose.yaml" ]]; then
+    local hard
+    hard=$(grep -nE '^\s*image:\s*.*(yiyi-media-)?(config|user|media|gateway|frontend):' "$BASE/compose.yaml" \
+           | grep -v 'YIYI_IMAGE' | wc -l | tr -d ' ')
+    if [[ "$hard" != "0" ]]; then
+      warn "compose.yaml 有 $hard 处镜像 tag 写死（不是 \${YIYI_IMAGE_SUFFIX}）—— 正在改成变量形式"
+      cp "$BASE/compose.yaml" "$BASE/compose.yaml.bak-$(date +%Y%m%d-%H%M%S)"
+      local s
+      for s in $SERVICES frontend; do
+        sed -i -E "s|^(\s*image:\s*).*(yiyi-media-)?$s:[^[:space:]]*$|\1\${YIYI_IMAGE_PREFIX:-yiyi-crack}/$s:\${YIYI_IMAGE_SUFFIX:-$NEW_TAG}|" "$BASE/compose.yaml"
+      done
+      grep -q 'YIYI_IMAGE_SUFFIX' "$BASE/compose.yaml" \
+        && ok "已改写为 \${YIYI_IMAGE_PREFIX}/${s}:\${YIYI_IMAGE_SUFFIX}（原文件已备份）" \
+        || { warn "改写失败，请手工把 image: 那几行改成变量形式"; bad=1; }
+    else
+      ok "compose.yaml 的镜像已用 \${YIYI_IMAGE_SUFFIX} 变量"
+    fi
+  fi
+
+  # 磁盘：备份 + 新镜像大约要 2 GB
+  local avail_kb
+  avail_kb=$(df -Pk "$BASE" | awk 'NR==2{print $4}')
+  if [[ -n "$avail_kb" && "$avail_kb" -lt 2097152 ]]; then
+    warn "磁盘剩余 $((avail_kb/1024)) MB，建议 ≥ 2 GB"; bad=1
+  else
+    ok "磁盘剩余 $((avail_kb/1024/1024)) GB"
+  fi
+
+  return $bad
+}
+
+if [[ "$MODE" == "precheck" ]]; then
+  say "本机自检（不联网、不动线上）"
+  if precheck; then ok "自检通过，可以执行 ./upgrade.sh $NEW_TAG"; exit 0; else die "自检有问题，先按上面的提示补齐"; fi
+fi
+
+precheck || die "前置检查未通过（修完再跑；或先 ./upgrade.sh --precheck 单独看）"
+
 ok "当前 tag: ${CUR_TAG:-<未知>}   目标 tag: $NEW_TAG   镜像前缀: $IMG"
 [[ "$NEW_TAG" == "$CUR_TAG" ]] && warn "目标与当前相同，等于原地重建（幂等，不会动数据）"
 
