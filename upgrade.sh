@@ -132,8 +132,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -f "$BASE/.env" ]] || die "缺 .env（全新部署请用 ./deploy.sh）"
-IMG="${YIYI_IMAGE_PREFIX:-$(env_get YIYI_IMAGE_PREFIX)}"
-[[ -n "$IMG" ]] || IMG="yiyi-crack"
+PREV_IMG="${YIYI_IMAGE_PREFIX:-$(env_get YIYI_IMAGE_PREFIX)}"
+[[ -n "$PREV_IMG" ]] || PREV_IMG="yiyi-crack"
+IMG="$PREV_IMG"
 # --prebuilt：直接用别人（或自己）已经推好的补丁镜像，不在本机打补丁
 [[ -n "$PREBUILT" ]] && IMG="$PREBUILT"
 CUR_TAG="$(env_get YIYI_BASE_TAG)"
@@ -355,9 +356,9 @@ fi
 # 旧镜像留一条回滚标签
 if [[ -n "$CUR_TAG" && "$CUR_TAG" != "$NEW_TAG" ]]; then
   for s in $SERVICES frontend; do
-    docker image inspect "$IMG/$s:$CUR_TAG" >/dev/null 2>&1 \
-      && docker tag "$IMG/$s:$CUR_TAG" "$IMG/$s:rollback-$CUR_TAG" \
-      && ok "回滚镜像 $IMG/$s:rollback-$CUR_TAG"
+    docker image inspect "$PREV_IMG/$s:$CUR_TAG" >/dev/null 2>&1 \
+      && docker tag "$PREV_IMG/$s:$CUR_TAG" "$IMG/$s:rollback-$CUR_TAG" \
+      && ok "回滚镜像 $IMG/$s:rollback-$CUR_TAG（源 $PREV_IMG/$s:$CUR_TAG）"
   done
 fi
 
