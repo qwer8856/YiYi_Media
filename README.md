@@ -235,20 +235,38 @@ docker compose down -v
 
 ## 备份（务必做）
 
-丢了这三个不可恢复：
+想「删目录重装」时能完整还原，只备份这四处（其余都能从仓库和镜像重建）：
 
 | 路径 | 丢了会怎样 |
 |---|---|
 | `.env` | `YIYI_MFA_SECRET_KEY` 丢了 → 所有 TOTP 用户要重绑；`YIYI_CREDENTIAL_MASTER_KEY` 丢了 → 已存网盘凭据永远解不开 |
-| `data/postgres` | 用户、媒体库、节点注册、播放历史 |
+| PostgreSQL（导出成 `pg.sql`） | 用户、媒体库、节点注册、播放历史 |
 | `data/config/uploads` | 用户上传，库里只有引用 |
+| `data/license` + `files/license-public.jwk` | 占位 lease / 公钥，补丁生效的前置条件（丢了要补，但内容不需要能验签） |
+
+一条命令搞定：
 
 ```bash
-docker exec yiyi-postgres pg_dumpall -U yiyi > pg-$(date +%F).sql
-tar czf app-$(date +%F).tar.gz .env data/config/uploads data/license
+./backup.sh                       # 落盘到 backups/<时间戳>/，含 pg.sql / env.bak / uploads.tar.gz / license.tar.gz / meta.txt / SHA256SUMS
+BACKUP_DIR=/mnt/usb ./backup.sh   # 备份到外部盘
 ```
 
+它内部就是 `docker exec <pg> pg_dumpall` + 三个 tar，脚本末尾会打印恢复顺序。
+
 备份数据库用 `pg_dumpall`，**不要**直接拷 `data/postgres` 目录（运行中物理文件不一致）。
+
+恢复顺序（顺序错了 Flyway 会先在空库上跑一遍迁移）：
+
+```bash
+# 1) 新目录重新 clone，把 env.bak 拷成 .env，改 YIYI_BASE 为新路径
+# 2) 只起数据库
+docker compose up -d postgres redis
+# 3) 灌库（pg_dumpall 自带 CREATE ROLE / CREATE DATABASE，导进 postgres 库）
+docker exec -i yiyi-postgres psql -U yiyi -d postgres < backups/<时间戳>/pg.sql
+# 4) 解 uploads / license 回原位
+# 5) ./upgrade.sh --precheck <tag> && ./upgrade.sh <tag>
+# 6) 验证：四端口 /api/license/status 全 ACTIVE、老账号能登录、节点列表还在
+```
 
 ---
 
