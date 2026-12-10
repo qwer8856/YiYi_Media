@@ -326,6 +326,12 @@ docker exec -i yiyi-postgres psql -U yiyi -d postgres < backups/<时间戳>/pg.s
 ./package-images.sh verify --registry gongjuren8856 --tag 2026.12.10-132140
 ```
 
+五镜像。别人（或你自己的新机器）可以直接用这些已经打好的镜像，**本机不再打补丁、不再拉 3 GB 官方镜像**：```bash
+./upgrade.sh --prebuilt gongjuren8856 2026.12.10-132140     # 升级：直接拉补丁镜像
+./deploy.sh  --prebuilt gongjuren8856 --tag 2026.12.10-132140  # 全新部署：同上
+```
+`--prebuilt` 会顺手做完整性校验：镜像内 `/app/app.jar` 的 sha256 必须与仓库 `fix-v2/out/<svc>.jar` 一致，不一致直接中止。
+
 五个镜像：`config user media gateway frontend`。推送后把 `.env` 的 `YIYI_IMAGE_PREFIX` 设成命名空间、
 `YIYI_IMAGE_SUFFIX` 设成 tag（或短别名）即可，`compose.yaml` 不用改。
 

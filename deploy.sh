@@ -27,6 +27,7 @@ BASE="$HERE"
 TAG="2026.12.10-132140"
 ADVERTISE_IP=""
 REBUILD=0
+PREBUILT=""
 NOBUILD=0
 REGISTRY=""
 SAVEDIR=""
@@ -41,6 +42,8 @@ while [[ $# -gt 0 ]]; do
     --tag)      TAG="$2"; shift 2 ;;
     --ip)       ADVERTISE_IP="$2"; shift 2 ;;
     --rebuild)  REBUILD=1; shift ;;
+    --prebuilt) PREBUILT="${2:-}"; [[ -n "$PREBUILT" ]] || { printf '!! --prebuilt 需要一个命名空间，例：--prebuilt gongjuren8856\n' >&2; exit 2; }; REGISTRY="$PREBUILT"; shift 2 ;;
+    --prebuilt=*) PREBUILT="${1#*=}"; REGISTRY="$PREBUILT"; shift ;;
     --no-build) NOBUILD=1; shift ;;
     --registry) REGISTRY="${2%/}"; shift 2 ;;
     --registry-all) REGISTRY="${2%/}"; INFRA_ON_REG=1; shift 2 ;;
@@ -283,6 +286,23 @@ ensure_base_images() {
 build_images() {
   say "4/6 构建补丁镜像"
   local services="config user media gateway"
+
+  # --prebuilt <ns>：直接拉别人推好的补丁镜像，本机不打补丁（省 3 GB 拉取 + 构建时间）
+  if [[ -n "${PREBUILT:-}" ]]; then
+    say "4/6 使用预构建补丁镜像（$PREBUILT），跳过本地打补丁"
+    for s in $services frontend; do
+      local pimg="$IMG/$s:$IMG_SUFFIX"
+      if run_progress "拉取 $s" docker pull "$pimg"; then ok "$pimg"; else die "拉取失败: $pimg（容器私有需先 docker login）"; fi
+      if [[ "$s" != "frontend" && -f "$BASE/fix-v2/out/$s.jar" ]]; then
+        local h1 h2
+        h1=$(sha256sum "$BASE/fix-v2/out/$s.jar" | cut -d' ' -f1)
+        h2=$(docker run --rm --entrypoint sh "$pimg" -c 'sha256sum /app/app.jar' | cut -d' ' -f1)
+        [[ "$h1" == "$h2" ]] && ok "  $s 镜像内 app.jar 与 fix-v2/out 一致（${h1:0:12}）" \
+                            || die "  $s 镜像内 app.jar 与 fix-v2/out 不一致（local=${h1:0:12} img=${h2:0:12}）"
+      fi
+    done
+    return 0
+  fi
 
   if [[ $REBUILD -eq 1 ]]; then
     warn "--rebuild：用 build.sh 对 $TAG 现场打补丁"

@@ -118,20 +118,24 @@ env_set() {
 }
 
 # ------------------------------------------------------------------ 参数
-MODE="upgrade"; NEW_TAG=""
-for a in "$@"; do
-  case "$a" in
-    --check)    MODE="check"; shift ;;
-    --precheck) MODE="precheck"; shift ;;
-    --rollback) MODE="rollback"; shift ;;
-    -*)         die "未知参数: $a" ;;
-    *)          NEW_TAG="$a" ;;
+MODE="upgrade"; NEW_TAG=""; PREBUILT=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --check)     MODE="check"; shift ;;
+    --precheck)  MODE="precheck"; shift ;;
+    --rollback)  MODE="rollback"; shift ;;
+    --prebuilt)  PREBUILT="${2:-}"; [[ -n "$PREBUILT" ]] || die "--prebuilt 需要一个命名空间，例：--prebuilt gongjuren8856"; shift 2 ;;
+    --prebuilt=*) PREBUILT="${1#*=}"; shift ;;
+    -*)          die "未知参数: $1" ;;
+    *)           NEW_TAG="$1"; shift ;;
   esac
 done
 
 [[ -f "$BASE/.env" ]] || die "缺 .env（全新部署请用 ./deploy.sh）"
 IMG="${YIYI_IMAGE_PREFIX:-$(env_get YIYI_IMAGE_PREFIX)}"
 [[ -n "$IMG" ]] || IMG="yiyi-crack"
+# --prebuilt：直接用别人（或自己）已经推好的补丁镜像，不在本机打补丁
+[[ -n "$PREBUILT" ]] && IMG="$PREBUILT"
 CUR_TAG="$(env_get YIYI_BASE_TAG)"
 [[ -n "$CUR_TAG" ]] || CUR_TAG="$(env_get YIYI_IMAGE_SUFFIX)"
 [[ -n "$NEW_TAG" ]] || NEW_TAG="$(env_get YIYI_BASE_TAG)"
@@ -245,6 +249,26 @@ ok "当前 tag: ${CUR_TAG:-<未知>}   目标 tag: $NEW_TAG   镜像前缀: $IMG
 [[ "$NEW_TAG" == "$CUR_TAG" ]] && warn "目标与当前相同，等于原地重建（幂等，不会动数据）"
 
 # ------------------------------------------------------------------ 1 体检
+if [[ -n "$PREBUILT" ]]; then
+  say "1/6 体检：直接拉预构建补丁镜像（$PREBUILT），不在本机打补丁"
+  for s in $SERVICES frontend; do pull_img "$IMG/$s:$NEW_TAG"; done
+  # 完整性：镜像里的 /app/app.jar 必须与仓库 fix-v2/out 的一致（防止拉到别人的包/半成品）
+  for s in $SERVICES; do
+    if [[ -f "$BASE/fix-v2/out/$s.jar" ]]; then
+      h_local=$(sha256sum "$BASE/fix-v2/out/$s.jar" | cut -d' ' -f1)
+      h_img=$(docker run --rm --entrypoint sh "$IMG/$s:$NEW_TAG" -c 'sha256sum /app/app.jar' | cut -d' ' -f1)
+      if [[ "$h_local" == "$h_img" ]]; then
+        ok "$s 镜像内 app.jar 与 fix-v2/out 一致（${h_local:0:12}）"
+      else
+        die "$s 镜像内 app.jar 与 fix-v2/out 不一致（local=${h_local:0:12} img=${h_img:0:12}）—— 不要用这套镜像"
+      fi
+    else
+      warn "$s 本机没有 fix-v2/out/$s.jar，跳过完整性比对"
+    fi
+  done
+  TMP="$(mktemp -d)"
+  [[ "$MODE" == "check" ]] && { say "体检通过（预构建镜像），未改动线上"; rm -rf "$TMP"; exit 0; }
+else
 say "1/6 体检：拉新镜像 + 验证补丁类结构（不动线上）"
 for s in $SERVICES; do pull_img "$OFFICIAL/yiyi-media-$s:$NEW_TAG"; done
 pull_img "$OFFICIAL/yiyi-media-frontend:$NEW_TAG"
@@ -270,6 +294,7 @@ for s in $SERVICES; do
   fi
 done
 [[ "$MODE" == "check" ]] && { say "体检通过，未改动线上"; rm -rf "$TMP"; exit 0; }
+fi
 
 # ------------------------------------------------------------------ 2 备份
 say "2/6 备份（.env / 数据库 / 上传 / license）"
@@ -296,6 +321,10 @@ printf 'PREV_TAG=%s\n' "${CUR_TAG}" > "$STATE.cur"
 ok "备份目录: backups/$STAMP"
 
 # ------------------------------------------------------------------ 3 建镜像
+if [[ -n "$PREBUILT" ]]; then
+  say "3/6 跳过构建（用预构建镜像 $PREBUILT）"
+  for s in $SERVICES frontend; do ok "$IMG/$s:$NEW_TAG"; done
+else
 say "3/6 构建新 tag 的补丁镜像"
 for s in $SERVICES; do
   src="$TMP/$s.jar"; [[ -f "$BASE/fix-v2/out/$s.jar" ]] && src="$BASE/fix-v2/out/$s.jar"
@@ -321,6 +350,7 @@ FE
 run_progress "构建 frontend 镜像" docker build --progress=plain --build-arg BASE="$OFFICIAL/yiyi-media-frontend:$NEW_TAG" \
   -t "$IMG/frontend:$NEW_TAG" -f "$fctx/Dockerfile" "$fctx" || die "构建 frontend 失败"
 rm -rf "$fctx"; ok "$IMG/frontend:$NEW_TAG"
+fi
 
 # 旧镜像留一条回滚标签
 if [[ -n "$CUR_TAG" && "$CUR_TAG" != "$NEW_TAG" ]]; then
@@ -333,6 +363,7 @@ fi
 
 # ------------------------------------------------------------------ 4 起
 say "4/6 切到新 tag 并启动（数据库由 Flyway 自动前进）"
+[[ -n "$PREBUILT" ]] && env_set YIYI_IMAGE_PREFIX "$IMG"   # compose 里靠这个变量指向仓库命名空间
 env_set YIYI_IMAGE_SUFFIX "$NEW_TAG"
 env_set YIYI_BASE_TAG "$NEW_TAG"
 $DC up -d
