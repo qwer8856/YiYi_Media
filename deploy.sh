@@ -97,6 +97,37 @@ ok()  { printf '   \033[32m%s\033[0m\n' "$*"; }
 warn(){ printf '   \033[33m%s\033[0m\n' "$*"; }
 die() { printf '\n\033[31m!! %s\033[0m\n' "$*" >&2; exit 1; }
 
+# ==== 进度显示 begin ========================================================
+# 拉镜像/建镜像以前是 `docker pull -q ... >/dev/null`，几分钟零输出。这里统一显示
+# 「耗时 + 当前层进度」，失败才把日志打出来。
+TTY=0; [[ -t 1 ]] && TTY=1
+SECONDS=0
+run_progress() {
+  local label="$1"; shift
+  local log; log="$(mktemp)"
+  local t0=$SECONDS pid rc=0 last
+  "$@" >"$log" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    last="$(tail -n 1 "$log" 2>/dev/null | tr -d '\r' | cut -c1-64)"
+    if [[ $TTY -eq 1 ]]; then
+      printf '\r   %-34s %3ds  %-64s' "$label" $((SECONDS-t0)) "$last"
+    elif [[ $(( (SECONDS-t0) % 10 )) -eq 0 && $((SECONDS-t0)) -gt 0 ]]; then
+      printf '   %s ... %ds %s\n' "$label" $((SECONDS-t0)) "$last"
+    fi
+    sleep 1
+  done
+  wait "$pid" || rc=$?
+  [[ $TTY -eq 1 ]] && printf '\r\033[K'
+  if [[ $rc -ne 0 ]]; then
+    printf '   \033[31m%s\033[0m\n' "✗ $label 失败（$((SECONDS-t0))s）"
+    sed -n '1,15p' "$log" | sed 's/^/      /'
+    rm -f "$log"; return "$rc"
+  fi
+  rm -f "$log"
+}
+# ==== 进度显示 end ==========================================================
+
 DC() { docker compose --project-directory "$BASE" -f "$BASE/compose.yaml" "$@"; }
 
 rand_hex()   { openssl rand -hex "${1:-24}" 2>/dev/null || head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
@@ -205,17 +236,18 @@ prepare_files() {
 #   GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh      # 走加速器
 #   PULL_PLATFORM=linux/amd64 ./deploy.sh           # 强制平台（多架构清单解析失败时用）
 pull_image() {
-  local img="$1" try
+  local img="$1" try short
+  short="$(echo "$img" | sed 's#.*yiyi-media-##; s#.*/##')"
   [[ -n "${PULL_PLATFORM:-}" ]] && set -- "$img" "--platform=${PULL_PLATFORM}" || set -- "$img"
   for try in 1 2 3; do
-    if docker pull -q "$@" >/dev/null 2>&1; then return 0; fi
+    if run_progress "拉取 $short（$try/3）" docker pull "$@"; then return 0; fi
     warn "拉取失败（第 $try/3 次）: $img"
     [[ $try -lt 3 ]] && sleep 8
   done
   if [[ -n "${GHCR_MIRROR:-}" ]]; then
     local m="${GHCR_MIRROR%/}/${img#ghcr.io/}"
     warn "改走加速器: $m"
-    if docker pull -q "$m" >/dev/null 2>&1; then
+    if run_progress "镜像加速器 $short" docker pull "$m"; then
       docker tag "$m" "$img" && { ok "加速器拉取成功并已重打 tag"; return 0; }
     fi
   fi

@@ -27,6 +27,86 @@ ok()   { printf '   \033[32m✓\033[0m %s\n' "$*"; }
 warn() { printf '   \033[33m!\033[0m %s\n' "$*"; }
 die()  { printf '\n\033[31m!! %s\033[0m\n' "$*" >&2; exit 1; }
 
+# ==== 进度显示 begin ========================================================
+# 慢操作（拉镜像 / 建镜像 / pg_dumpall / tar）以前是完全静默的，几分钟没有输出。
+# 这里统一成：屏幕一行滚动显示「耗时 + 当前位置/体积」，失败时把日志前 20 行打出来。
+TTY=0; [[ -t 1 ]] && TTY=1
+SECONDS=0
+
+# run_progress <标签> <命令...>       —— 命令的 stdout/stderr 收进日志，屏幕只显示进度
+run_progress() {
+  local label="$1"; shift
+  local log; log="$(mktemp)"
+  local t0=$SECONDS pid rc=0 last=""
+  "$@" >"$log" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    last="$(tail -n 1 "$log" 2>/dev/null | tr -d '\r' | cut -c1-64)"
+    if [[ $TTY -eq 1 ]]; then
+      printf '\r   %-34s %3ds  %-64s' "$label" $((SECONDS-t0)) "$last"
+    elif [[ $(( (SECONDS-t0) % 10 )) -eq 0 && $((SECONDS-t0)) -gt 0 ]]; then
+      printf '   %s ... %ds %s\n' "$label" $((SECONDS-t0)) "$last"
+    fi
+    sleep 1
+  done
+  wait "$pid" || rc=$?
+  [[ $TTY -eq 1 ]] && printf '\r\033[K'
+  if [[ $rc -ne 0 ]]; then
+    printf '   \033[31m✗\033[0m %s 失败（%ds）\n' "$label" $((SECONDS-t0))
+    sed -n '1,20p' "$log" | sed 's/^/      /'
+    rm -f "$log"; return "$rc"
+  fi
+  rm -f "$log"
+  return 0
+}
+
+# run_to_file <标签> <文件> <命令...>  —— 命令 stdout 写入 <文件>，进度看文件体积（pg_dumpall）
+run_to_file() {
+  local label="$1" file="$2"; shift 2
+  local t0=$SECONDS pid rc=0 sz
+  "$@" >"$file" 2>/dev/null &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    sz=$(stat -c%s "$file" 2>/dev/null || echo 0); [ "$sz" -lt 1024 ] && hsz="${sz} B" || hsz="$((sz/1024)) KB"
+    [[ $TTY -eq 1 ]] && printf '\r   %-34s %3ds  %9s' "$label" $((SECONDS-t0)) "$hsz"
+    sleep 1
+  done
+  wait "$pid" || rc=$?
+  [[ $TTY -eq 1 ]] && printf '\r\033[K'
+  sz=$(stat -c%s "$file" 2>/dev/null || echo 0); [ "$sz" -lt 1024 ] && hsz="${sz} B" || hsz="$((sz/1024)) KB"
+  if [[ $rc -eq 0 && $sz -gt 0 ]]; then
+    printf '   \033[32m✓\033[0m %s（%ds, %9s）\n' "$label" $((SECONDS-t0)) "$hsz"
+  else
+    printf '   \033[31m✗\033[0m %s（%ds, %9s）\n' "$label" $((SECONDS-t0)) "$hsz"
+    return 1
+  fi
+  return 0
+}
+
+# run_watch <标签> <文件> <命令...>    —— 命令自己写 <文件>（tar czf），进度看体积
+run_watch() {
+  local label="$1" file="$2"; shift 2
+  local t0=$SECONDS pid rc=0 sz log; log="$(mktemp)"
+  "$@" >"$log" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    sz=$(stat -c%s "$file" 2>/dev/null || echo 0); [ "$sz" -lt 1024 ] && hsz="${sz} B" || hsz="$((sz/1024)) KB"
+    [[ $TTY -eq 1 ]] && printf '\r   %-34s %3ds  %9s' "$label" $((SECONDS-t0)) "$hsz"
+    sleep 1
+  done
+  wait "$pid" || rc=$?
+  [[ $TTY -eq 1 ]] && printf '\r\033[K'
+  sz=$(stat -c%s "$file" 2>/dev/null || echo 0); [ "$sz" -lt 1024 ] && hsz="${sz} B" || hsz="$((sz/1024)) KB"
+  if [[ $rc -eq 0 ]]; then
+    printf '   \033[32m✓\033[0m %s（%ds, %9s）\n' "$label" $((SECONDS-t0)) "$hsz"
+  else
+    printf '   \033[31m✗\033[0m %s\n' "$label"; sed -n '1,10p' "$log" | sed 's/^/      /'
+    rm -f "$log"; return 1
+  fi
+  rm -f "$log"; return 0
+}
+# ==== 进度显示 end ==========================================================
+
 env_get() { grep -E "^$1=" "$BASE/.env" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
 env_set() {
   local k="$1" v="$2"
@@ -62,7 +142,13 @@ pull_img() {
   local img="$1"
   docker image inspect "$img" >/dev/null 2>&1 && { ok "$img（本地已有）"; return 0; }
   local i
-  for i in 1 2 3; do docker pull "$img" >/dev/null 2>&1 && { ok "$img（已拉取）"; return 0; }; sleep 5; done
+  for i in 1 2 3; do
+    if run_progress "拉取 $(echo "$img" | sed 's#.*yiyi-media-##; s#.*/##')" docker pull "$img"; then
+      ok "$img（已拉取 $(docker image inspect --format '{{.Size}}' "$img" 2>/dev/null | awk '{printf "%.0f MB", $1/1048576}')）"
+      return 0
+    fi
+    warn "拉取失败，5s 后重试（$i/3）"; sleep 5
+  done
   die "拉取失败: $img"
 }
 
@@ -188,13 +274,21 @@ done
 # ------------------------------------------------------------------ 2 备份
 say "2/6 备份（.env / 数据库 / 上传 / license）"
 STAMP="$(date +%Y%m%d-%H%M%S)"; BAK="$BACKUPS/$STAMP"; mkdir -p "$BAK"
-cp "$BASE/.env" "$BAK/env.bak"
-[[ -f "$BASE/files/license-public.jwk" ]] && cp "$BASE/files/license-public.jwk" "$BAK/"
-[[ -d "$BASE/data/license" ]] && tar czf "$BAK/license.tar.gz" -C "$BASE/data" license 2>/dev/null || true
-[[ -d "$BASE/data/config/uploads" ]] && tar czf "$BAK/uploads.tar.gz" -C "$BASE/data/config" uploads 2>/dev/null || true
-if docker ps --format '{{.Names}}' | grep -q '^yiyi-postgres$'; then
-  docker exec yiyi-postgres pg_dumpall -U "$(env_get YIYI_DB_USER || echo yiyi)" > "$BAK/pg.sql" \
-    && ok "pg_dumpall -> backups/$STAMP/pg.sql ($(du -h "$BAK/pg.sql" | cut -f1))"
+cp "$BASE/.env" "$BAK/env.bak"; ok ".env -> backups/$STAMP/env.bak"
+[[ -f "$BASE/files/license-public.jwk" ]] && cp "$BASE/files/license-public.jwk" "$BAK/" && ok "license-public.jwk"
+if [[ -d "$BASE/data/license" ]]; then
+  run_watch "打包 data/license" "$BAK/license.tar.gz" \
+    tar czf "$BAK/license.tar.gz" -C "$BASE/data" license
+fi
+if [[ -d "$BASE/data/config/uploads" ]]; then
+  run_watch "打包 data/config/uploads" "$BAK/uploads.tar.gz" \
+    tar czf "$BAK/uploads.tar.gz" -C "$BASE/data/config" uploads
+fi
+DBU="$(env_get YIYI_DB_USER)"; DBU="${DBU:-yiyi}"
+if docker ps --format '{{.Names}}' | grep -qm1 '^yiyi-postgres$'; then
+  run_to_file "pg_dumpall（数据库）" "$BAK/pg.sql" \
+    docker exec yiyi-postgres pg_dumpall -U "$DBU" \
+    || die "pg_dumpall 失败 —— 已中止，线上未改动（检查容器 yiyi-postgres 与用户 $DBU）"
 else
   warn "postgres 未运行，跳过数据库 dump（首次部署可忽略）"
 fi
@@ -213,9 +307,10 @@ for s in $SERVICES; do
   else
     printf 'FROM %s\nUSER root\nCOPY app.jar /app/app.jar\n' "$OFFICIAL/yiyi-media-$s:$NEW_TAG" > "$ctx/Dockerfile"
   fi
-  docker build -q -t "$IMG/$s:$NEW_TAG" -f "$ctx/Dockerfile" "$ctx" >/dev/null
+  run_progress "构建 $s 镜像" docker build --progress=plain -t "$IMG/$s:$NEW_TAG" -f "$ctx/Dockerfile" "$ctx" \
+    || die "构建 $s 失败"
   rm -rf "$ctx"
-  ok "$IMG/$s:$NEW_TAG"
+  ok "$IMG/$s:$NEW_TAG（$(docker image inspect --format '{{.Size}}' "$IMG/$s:$NEW_TAG" | awk '{printf "%.0f MB", $1/1048576}')）"
 done
 fctx="$(mktemp -d)"
 cat > "$fctx/Dockerfile" <<'FE'
@@ -223,8 +318,8 @@ ARG BASE
 FROM ${BASE}
 RUN sed -i 's|error_page 502 503 504 = @official_spa;|error_page 404 502 503 504 = @official_spa;|' /etc/nginx/conf.d/default.conf
 FE
-docker build -q --build-arg BASE="$OFFICIAL/yiyi-media-frontend:$NEW_TAG" \
-  -t "$IMG/frontend:$NEW_TAG" -f "$fctx/Dockerfile" "$fctx" >/dev/null
+run_progress "构建 frontend 镜像" docker build --progress=plain --build-arg BASE="$OFFICIAL/yiyi-media-frontend:$NEW_TAG" \
+  -t "$IMG/frontend:$NEW_TAG" -f "$fctx/Dockerfile" "$fctx" || die "构建 frontend 失败"
 rm -rf "$fctx"; ok "$IMG/frontend:$NEW_TAG"
 
 # 旧镜像留一条回滚标签
@@ -279,5 +374,6 @@ cat <<EOF
    回滚      ./upgrade.sh --rollback
    注意      Flyway 是单向迁移：回滚镜像能起来，但库结构不会倒退；
              要连数据一起回退，用 pg.sql 恢复（见 docs/升级指南.md）
+   总耗时    $((SECONDS/60)) 分 $((SECONDS%60)) 秒
 
 EOF

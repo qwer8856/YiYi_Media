@@ -22,6 +22,56 @@ ok()  { printf '   \033[32m✓\033[0m %s\n' "$*"; }
 warn() { printf '   \033[33m!\033[0m %s\n' "$*"; }
 die() { printf '\n\033[31m!! %s\033[0m\n' "$*" >&2; exit 1; }
 
+# ==== 进度显示 begin ========================================================
+# pg_dumpall / tar 在大库上要跑几分钟，以前全程静默；这里统一显示「耗时 + 已写入体积」。
+TTY=0; [[ -t 1 ]] && TTY=1
+SECONDS=0
+
+# run_to_file <标签> <文件> <命令...>   命令 stdout 写入 <文件>（pg_dumpall）
+run_to_file() {
+  local label="$1" file="$2"; shift 2
+  local t0=$SECONDS pid rc=0 sz
+  "$@" >"$file" 2>/dev/null &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    sz=$(stat -c%s "$file" 2>/dev/null || echo 0); [ "$sz" -lt 1024 ] && hsz="${sz} B" || hsz="$((sz/1024)) KB"
+    [[ $TTY -eq 1 ]] && printf '\r   %-34s %3ds  %9s' "$label" $((SECONDS-t0)) "$hsz"
+    sleep 1
+  done
+  wait "$pid" || rc=$?
+  [[ $TTY -eq 1 ]] && printf '\r\033[K'
+  sz=$(stat -c%s "$file" 2>/dev/null || echo 0); [ "$sz" -lt 1024 ] && hsz="${sz} B" || hsz="$((sz/1024)) KB"
+  if [[ $rc -eq 0 && $sz -gt 0 ]]; then
+    printf '   \033[32m✓\033[0m %s（%ds, %9s）\n' "$label" $((SECONDS-t0)) "$hsz"
+  else
+    printf '   \033[31m✗\033[0m %s（%ds, %9s）\n' "$label" $((SECONDS-t0)) "$hsz"; return 1
+  fi
+}
+
+# run_watch <标签> <文件> <命令...>     命令自己写 <文件>（tar czf）
+run_watch() {
+  local label="$1" file="$2"; shift 2
+  local t0=$SECONDS pid rc=0 sz log; log="$(mktemp)"
+  "$@" >"$log" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    sz=$(stat -c%s "$file" 2>/dev/null || echo 0); [ "$sz" -lt 1024 ] && hsz="${sz} B" || hsz="$((sz/1024)) KB"
+    [[ $TTY -eq 1 ]] && printf '\r   %-34s %3ds  %9s' "$label" $((SECONDS-t0)) "$hsz"
+    sleep 1
+  done
+  wait "$pid" || rc=$?
+  [[ $TTY -eq 1 ]] && printf '\r\033[K'
+  sz=$(stat -c%s "$file" 2>/dev/null || echo 0); [ "$sz" -lt 1024 ] && hsz="${sz} B" || hsz="$((sz/1024)) KB"
+  if [[ $rc -eq 0 ]]; then
+    printf '   \033[32m✓\033[0m %s（%ds, %9s）\n' "$label" $((SECONDS-t0)) "$hsz"
+  else
+    printf '   \033[31m✗\033[0m %s\n' "$label"; sed -n '1,10p' "$log" | sed 's/^/      /'
+    rm -f "$log"; return 1
+  fi
+  rm -f "$log"
+}
+# ==== 进度显示 end ==========================================================
+
 [[ -f "$BASE/.env" ]] || die "缺 $BASE/.env —— 这个文件本身就是最该备份的东西，先确认目录对不对"
 env_get() { grep -E "^$1=" "$BASE/.env" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
 
@@ -43,26 +93,26 @@ ok ".env（含 MFA / 云盘主密钥，权限已设 600）"
 # ---------------------------------------------------------------- 2) 数据库
 docker ps --format '{{.Names}}' | grep -qx "$PG" \
   || die "找不到容器 $PG（用 PG_CONTAINER=<名字> 指定；数据库不备等于没备）"
-docker exec "$PG" pg_dumpall -U "$DBUSER" > "$DEST/pg.sql"
+run_to_file "pg_dumpall（数据库）" "$DEST/pg.sql" docker exec "$PG" pg_dumpall -U "$DBUSER" \
+  || die "pg_dumpall 失败（容器 $PG / 用户 $DBUSER）"
 SZ=$(wc -c < "$DEST/pg.sql")
 [[ "$SZ" -gt 10240 ]] || die "pg_dumpall 只有 $SZ 字节，明显不对，检查 $PG / 用户 $DBUSER"
-ok "pg.sql  $((SZ/1024)) KB"
 for db in yiyi_config yiyi_user yiyi_media yiyi_storage; do
   if grep -q "CREATE DATABASE $db" "$DEST/pg.sql"; then ok "  含 $db"; else warn "  未含 $db（如果你没部署该服务可忽略）"; fi
 done
 
 # ---------------------------------------------------------------- 3) 上传
 if [[ -d "$YIYI_BASE/data/config/uploads" ]]; then
-  tar czf "$DEST/uploads.tar.gz" -C "$YIYI_BASE/data/config" uploads
-  ok "uploads.tar.gz  $(du -h "$DEST/uploads.tar.gz" | cut -f1)"
+  run_watch "打包 data/config/uploads" "$DEST/uploads.tar.gz" \
+    tar czf "$DEST/uploads.tar.gz" -C "$YIYI_BASE/data/config" uploads
 else
   warn "没有 $YIYI_BASE/data/config/uploads（跳过；确认你的 YIYI_BASE 对不对）"
 fi
 
 # ---------------------------------------------------------------- 4) license
 if [[ -d "$YIYI_BASE/data/license" ]]; then
-  tar czf "$DEST/license.tar.gz" -C "$YIYI_BASE/data" license
-  ok "license.tar.gz  $(du -h "$DEST/license.tar.gz" | cut -f1)"
+  run_watch "打包 data/license" "$DEST/license.tar.gz" \
+    tar czf "$DEST/license.tar.gz" -C "$YIYI_BASE/data" license
 else
   warn "没有 $YIYI_BASE/data/license（跳过）"
 fi

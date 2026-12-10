@@ -203,6 +203,9 @@ files/license-public.jwk                # 同上
 ./upgrade.sh --rollback                    # 回滚到上一版
 ```
 
+拉镜像 / 建镜像 / `pg_dumpall` / `tar` 全程有进度：TTY 下单行滚动「耗时 + 层进度或已写入体积」，
+输出被重定向到日志时每 10 秒打一行心跳，失败才把日志打出来。
+
 细节与回滚 Caveat 见 [`docs/升级指南.md`](docs/升级指南.md)。
 
 **B. 全新部署或想重打一遍**：
