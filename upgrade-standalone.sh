@@ -2,9 +2,9 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # upgrade-standalone.sh —— 单机版（三容器：YiYi-media + postgres + redis）换 tag 升级
 #
-#   ./upgrade-standalone.sh --precheck 2026.12.10-132140   # 本机条件（不联网/不动线上）
-#   ./upgrade-standalone.sh --check    2026.12.10-132140   # 拉镜像 + 验补丁命中（不动线上）
-#   ./upgrade-standalone.sh            2026.12.10-132140   # 正式升级：备份 → 建镜像 → 切 tag → 验收
+#   ./upgrade-standalone.sh --precheck 2026.12.15-133017   # 本机条件（不联网/不动线上）
+#   ./upgrade-standalone.sh --check    2026.12.15-133017   # 拉镜像 + 验补丁命中（不动线上）
+#   ./upgrade-standalone.sh            2026.12.15-133017   # 正式升级：备份 → 建镜像 → 切 tag → 验收
 #   ./upgrade-standalone.sh --rollback                     # 回滚到上一版（镜像级）
 #
 # 只做一件事：把官方聚合镜像 ghcr.io/yiyi-product/yiyi-media-standalone:<tag>

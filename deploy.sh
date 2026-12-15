@@ -22,7 +22,7 @@ set -euo pipefail
 VERSION="2026-12-03.1"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE="$HERE"
-TAG="2026.12.10-132140"
+TAG="2026.12.15-133017"
 PUBLIC_IP=""
 APP_PORT="18080"
 PLAY_PORT="19090"
