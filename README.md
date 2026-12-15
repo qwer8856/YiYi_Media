@@ -161,7 +161,7 @@ config.jar  gateway.jar  media.jar  storage.jar  user.jar
 
 ```
 LicenseVerifier.class                沿用原类（它会调用下面的 5 参入口）
-xa54b03725f00f0195ad1.class          5 参 + 6 参两个校验入口 -> StubClaims.active(...)
+xf27100fc84eedcdca228.class          5 参 + 6 参两个校验入口 -> StubClaims.active(...)
 FileLicenseRuntime.class             绑定层 x1fa3b(LicenseValidation,Instant) -> 恒等返回
 StubClaims.class                     新增
 ```
@@ -307,7 +307,10 @@ YIYI_TELEGRAM_WEBHOOK_SECRET  YIYI_TELEGRAM_WEBHOOK_URL  YIYI_GOOGLE_CLIENT_ID
 （`build.sh` 已按方法描述符自动探测类名，`M5` / `M6` / `MBIND` 从 1206 到 1210 未变）。
 
 > 1210 相对 1206 的变化：聚合镜像里的 jar 内容变了（`config/user/media/gateway` 四个 app.jar 与分布式版逐字节相同），
-> 校验器类名从 `x7d545182cf872605bf0a` 重混淆为 `xf27100fc84eedcdca228`。
+> 校验器类名从 `xa54b03725f00f0195ad1` 重混淆为 `x7d545182cf872605bf0a`。
+>
+> 1215 相对 1210 的变化：校验器类名从 `x7d545182cf872605bf0a` 重混淆为 `xf27100fc84eedcdca228`，
+> 方法描述符与 `LicenseClaims` 18 参构造未变。
 
 ---
 
