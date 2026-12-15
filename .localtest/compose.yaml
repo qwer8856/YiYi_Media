@@ -93,6 +93,13 @@ services:
       USER_REGISTRY_IP: user
       YIYI_SETUP_TOKEN: local-setup-token
       YIYI_MFA_SECRET_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      YIYI_MFA_SECRET_KEY_PREVIOUS: ""
+      YIYI_TELEGRAM_BOT_TOKEN: ""
+      YIYI_TELEGRAM_BOT_USERNAME: ""
+      YIYI_TELEGRAM_MINIAPP_URL: ""
+      YIYI_TELEGRAM_WEBHOOK_SECRET: ""
+      YIYI_TELEGRAM_WEBHOOK_URL: ""
+      YIYI_GOOGLE_CLIENT_ID: ""
       LOG_DIR: /data/logs
     volumes: *license-vols
     ports:
