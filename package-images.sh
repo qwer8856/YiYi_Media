@@ -2,12 +2,12 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # package-images.sh —— 把补丁镜像打包 / 推到镜像仓库 / 离线导入
 #
-#   ./package-images.sh push  --registry gongjuren8856 --tag 2026.12.10-132140 --alias 1210
-#   ./package-images.sh save  --tag 2026.12.10-132140            # 离线包（dist/）
-#   ./package-images.sh load  dist/yiyi-images-2026.12.10-132140.tar
-#   ./package-images.sh verify --registry gongjuren8856 --tag 2026.12.10-132140
+#   ./package-images.sh push  --registry gongjuren8856 --tag 2026.12.15-133017 --alias 1210
+#   ./package-images.sh save  --tag 2026.12.15-133017            # 离线包（dist/）
+#   ./package-images.sh load  dist/yiyi-images-2026.12.15-133017.tar
+#   ./package-images.sh verify --registry gongjuren8856 --tag 2026.12.15-133017
 #
-# 默认从 .env 读 YIYI_IMAGE_PREFIX / YIYI_IMAGE_SUFFIX 当本地源（如 yiyi-free:2026.12.10-132140），
+# 默认从 .env 读 YIYI_IMAGE_PREFIX / YIYI_IMAGE_SUFFIX 当本地源（如 yiyi-free:2026.12.15-133017），
 # 可用 --from <前缀> / --tag <tag> 覆盖。只会处理这五个服务：
 #   config user media gateway frontend
 #
@@ -53,7 +53,7 @@ SERVICES="config user media gateway frontend"
 MODE="${1:-}"; shift || true
 
 FROM_PREFIX="${YIYI_IMAGE_PREFIX:-yiyi-free}"
-TAG="${YIYI_IMAGE_SUFFIX:-2026.12.10-132140}"
+TAG="${YIYI_IMAGE_SUFFIX:-2026.12.15-133017}"
 REGISTRY=""
 ALIAS=""
 OUTDIR="$BASE/dist"

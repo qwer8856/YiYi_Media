@@ -8,7 +8,8 @@
 # 需要 docker，本机不需要 JDK / Python。
 # 改三类东西 + 新增一个类（都在内层 YiYi-license-core-*.jar 里）：
 #   1. LicenseVerifier.class                整体换成返回 ACTIVE 的桩
-#   2. xa54b03725f00f0195ad1.class          5 参 + 6 参两个校验入口 -> StubClaims.active(...)
+#   2. <校验器类>.class                      5 参 + 6 参两个校验入口 -> StubClaims.active(...)
+#      (1215 为 xf27100fc84eedcdca228；build.sh 按描述符自动定位，不写死类名)
 #   3. FileLicenseRuntime.class             绑定层 x1fa3b(LicenseValidation,Instant) -> 恒等返回
 #   4. StubClaims.class                     新增
 set -euo pipefail
@@ -36,8 +37,8 @@ mkdir -p "$OUT_DIR"
 echo "== 1/5 从原始包取内层 jar / spring-core / 待改写类"
 # 注意：必须带 -i，否则 docker 不转发 stdin，python3 - 读到 EOF 直接退出，
 #       inner.jar / spring-core.jar 一个都不会生成（javac 会报满屏 Opcodes 找不到）。
-# 校验器类名每版重新混淆（1203 x190f769c… / 1206 xa54b03725f00f0195ad1 / 1210 x7d545182cf872605bf0a），
-# 所以这里**不写死类名**，按方法描述符在常量池里现找，并把找到的名字交给 PatchCore。
+# 校验器类名每版重新混淆（1203 x190f769c… / 1206 xa54b03725f00f0195ad1 / 1210 x7d545182cf872605bf0a /
+# 1215 xf27100fc84eedcdca228），所以这里**不写死类名**，按方法描述符在常量池里现找，并把找到的名字交给 PatchCore。
 docker run --rm -i -v "$SRC_ABS:/in/app.jar:ro" -v "$PWD/work:/w" "$PY_IMAGE" python3 - <<'PY'
 import zipfile
 zf = zipfile.ZipFile("/in/app.jar")

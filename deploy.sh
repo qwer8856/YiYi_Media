@@ -24,7 +24,7 @@ set -euo pipefail
 VERSION="2026-12-03.1"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE="$HERE"
-TAG="2026.12.10-132140"
+TAG="2026.12.15-133017"
 ADVERTISE_IP=""
 REBUILD=0
 PREBUILT=""
@@ -73,7 +73,7 @@ env_get() {
 IMG="${REGISTRY:-$(env_get YIYI_IMAGE_PREFIX)}"
 [[ -n "$IMG" ]] || IMG="yiyi-crack"
 IMG_SUFFIX="$(env_get YIYI_IMAGE_SUFFIX)"
-# 镜像 tag 直接用官方 tag（2026.12.10-132140），避免「短版本号 vs 完整 tag」记混
+# 镜像 tag 直接用官方 tag（2026.12.15-133017），避免「短版本号 vs 完整 tag」记混
 [[ -n "$IMG_SUFFIX" ]] || IMG_SUFFIX="$TAG"
 OFFICIAL="ghcr.io/yiyi-product"
 
