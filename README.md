@@ -18,12 +18,13 @@
 | 角色 | 跑的服务 | 对外端口 |
 |---|---|---|
 | `control` | postgres、redis、config、license-agent（桩） | 18085、5432、6379 |
-| `user` | user、license-sync（桩） | 18082 |
-| `media` | media、license-sync（桩） | 18083 |
-| `edge` | gateway、frontend、license-sync（桩） | **18080**（网页）、18086 |
+| `user` | user | 18082 |
+| `media` | media | 18083 |
+| `edge` | gateway、frontend | **18080**（网页）、18086 |
 
 每台机器一个 `YIYI_DEPLOY_ROLE`，`COMPOSE_PROFILES` 只启动该角色的服务。
-`license-sync` 在各角色主机上监听 `127.0.0.1:18088`，把 config 的节点分配请求接住。
+每台角色主机由 `deploy.sh` 预置占位租约 `data/license/lease/lease.jwt`，补丁只验存在性，
+因此不需要官方 license-sync；只有 control 上跑一个桩 license-agent（端口 18088）接住节点分配请求。
 
 ---
 
@@ -77,7 +78,28 @@ sudo ./deploy.sh --role all
 GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh ...   # ghcr 拉不动时
 ```
 
-子命令：`images` / `up` / `verify` / `down`
+子命令：`images` / `up` / `verify` / `down` / `upgrade`
+
+### 升级（逐角色）
+
+在每台角色主机上拉取新代码，用同一个目标 tag 执行 `upgrade`。该命令会备份 `.env` 与 `data/license`，
+`control`/`all` 额外执行 `pg_dumpall`；旧镜像打 `rollback-<旧tag>` 标签；重建补丁镜像后切 tag 并验收。
+
+```bash
+cd /opt/yiyi
+git pull
+chmod +x deploy.sh fix-v2/build.sh
+
+sudo ./deploy.sh upgrade --role control --tag 2026.12.15-133017
+sudo ./deploy.sh upgrade --role user    --tag 2026.12.15-133017
+sudo ./deploy.sh upgrade --role media   --tag 2026.12.15-133017
+sudo ./deploy.sh upgrade --role edge    --tag 2026.12.15-133017
+```
+
+- 顺序：先 control，再 user / media / edge；升级会重建对应角色的容器。
+- 默认使用仓库内 `fix-v2/out`（`BUILT_FOR` 必须等于目标 tag）；不一致或加 `--rebuild` 时从官方镜像现取 jar 打补丁。
+- 备份在 `backups/<时间戳>/`（`env.bak`、`license.tar.gz`，control 另有 `pg.sql`）。
+- 回滚（每台主机分别执行）：`sudo ./deploy.sh upgrade --role <角色> --rollback`（镜像级；Flyway 不倒退）。
 
 ---
 
@@ -93,19 +115,14 @@ FileLicenseRuntime.class             绑定层 x1fa3b(LicenseValidation,Instant)
 StubClaims.class                     新增，edition 读环境变量 YIYI_DEPLOYMENT_MODE
 ```
 
-`frontend` 是 nginx 静态前端，不含授权逻辑，只改 tag。
+`frontend` 是 nginx 静态前端，不含授权逻辑；`deploy.sh` 在官方镜像基础上把 `error_page` 从 502/503/504 扩为 404/502/503/504，让根路径回落到官方 SPA（否则根路径 404、前端健康检查失败）。
 
-### license-agent / license-sync 换成桩
+### license-agent 换成桩；不需要 license-sync
 
-官方这两个是 Go 二进制，部署后行为是：
+官方 v3 的 control 跑 license-agent、user/media/edge 跑 license-sync（Go 二进制），用来向授权中心拉租约并在集群内同步。本分支的补丁已经在 Java 层短路授权判定，租约只验「文件存在」，所以：
 
-1. 到 `YIYI_LICENSE_SERVER_URL` 拉租约 → 我们不打这个服务器，失败
-2. `config` 的节点分配会打 `http://127.0.0.1:18088/v1/node-allocations` → 官方 agent 不认自签租约
-
-`compose.yaml` 里这两个服务已换成 `python:3.11-slim` + `agent-stub/agent.py`：
-任何请求回 200，日志里能看到 `AGENT {"method":...}`。这样节点分配能过。
-
-租约文件由 `deploy.sh` 的 `prepare_files` 放置（补丁只验「文件存在」，不验内容）。
+- control 的 `license-agent` 换成 `python:3.11-slim` + `agent-stub/agent.py`，所有请求回 200，节点分配接口（`/v1/node-allocations` 等）能过，日志里能看到 `AGENT {"method":...}`；
+- 不部署 license-sync，`deploy.sh` 的 `prepare_files` 在每台角色主机预置 `data/license/lease/lease.jwt`（任意内容），Java 服务只检查该文件是否存在。
 
 ---
 
@@ -216,26 +233,27 @@ volumes:
 
 | 项 | 状态 |
 |---|---|
-| 四个 jar 的补丁 | ✅ 与 v2 **同一批 jar**，已在真实 1203 栈上验证（状态 ACTIVE、建节点 200、`/v1/proof` 0 次） |
-| compose 引用的本地文件 | ✅ 4 个全部存在（`agent-stub/agent.py`、`config/license-public.runtime.jwk`、`postgres-init.sql`、`postgres-autotune.sh`） |
-| `docker compose config` 五角色渲染 | ✅ control→config+pg+redis+agent；user→user；media→media；edge→frontend+gateway；all→8 服务 |
-| 环境变量对账 | ✅ compose 引用的 28 个变量：必填的由 `deploy.sh` 写入，可选的 compose 侧都有 `:-` 默认 |
-| 镜像内原生库路径 | ✅ `/opt/yiyi/lib/libyiyi_license_native.so` 四个镜像都在，与 `YIYI_LICENSE_NATIVE_LIBRARY` 一致 |
-| 健康检查工具 | ✅ 四个服务镜像都有 curl + wget；frontend 有 wget |
-| 服务运行身份 | ✅ config=`uid 10001`，user/media/gateway=root（与 chown 策略一致） |
-| `deploy.sh` 静态检查 | ✅ `bash -n` 通过、`shellcheck -S warning` 0 告警 |
-| **v3 多主机运行时** | ⚠️ **未实测**（Windows Docker Desktop 无 host 网络、也没有多台主机）。首次真机部署请先 `--role all` 单机跑通，再拆多机 |
+| 四个 jar 的补丁 | ✅ 与 v2 **同一批 1215 jar**（校验器类 `xf27100fc84eedcdca228`） |
+| compose 引用的本地文件 | ✅ 全部存在（`agent-stub/agent.py`、`config/license-public.runtime.jwk`、`postgres-init.sql`、`postgres-autotune.sh`） |
+| `docker compose config` 五角色渲染 | ✅ control→control 角色服务；user→user；media→media；edge→frontend+gateway；all→8 服务 |
+| **`--role all` 实机容器测试（2026-12-16，Docker Desktop host 网络）** | ✅ 8 容器 healthy；18085/18082/18083/18086 四服务 `ACTIVE / DISTRIBUTED`；经 edge 18080 初始化管理员成功；`capabilities` 为 `editionMatchesDeployment=true / externalManagedNodesAllowed=true`；`POST /api/config/nodes` HTTP 200 `PENDING / EXTERNAL`；桩 agent 收到 `/v1/node-allocations`，`/v1/proof` 0 次 |
+| **`deploy.sh upgrade` / `--rollback` 实跑（模拟 1210→1215）** | ✅ 备份 `pg.sql` + `env.bak` + `license.tar.gz`；旧镜像打 `rollback-<旧tag>`；重建补丁镜像后切 tag 并验收 `ACTIVE`；`--rollback` 能切回旧镜像 |
+| `deploy.sh` 静态检查 | ✅ `bash -n` 通过 |
+| **跨机多主机（4 台真机）运行时** | ⚠️ 未实测：本次只在同一台机器以 `--role all` 跑通 host 网络与服务互通；跨机需放通 18085（config）、5432/6379（仅 control）、18082/18083/18086 等内网端口 |
 
 ---
 
 ## 回滚
 
 ```bash
-sudo ./deploy.sh --role <角色> down
+sudo ./deploy.sh upgrade --role <角色> --rollback
 ```
 
-数据在 `data/`。回到官方镜像：把 `.env` 里 `YIYI_IMAGE_PREFIX` 改成 `ghcr.io/yiyi-product`、
-`YIYI_IMAGE_SUFFIX` 改成 `2026.12.15-133017`，再 `up`。
+回滚是镜像级（把 `rollback-<旧tag>` 镜像重新打回当前后缀并 `compose up -d`）；数据在 `data/`，
+Flyway 不会倒退，要连数据一起回退需用 `backups/<时间戳>/pg.sql`（在 control 恢复）。
+
+回到官方镜像：把 `.env` 里 `YIYI_IMAGE_PREFIX` 改成 `ghcr.io/yiyi-product`、
+`YIYI_IMAGE_SUFFIX` 改成 `1215`，再 `./deploy.sh up --role <角色> --no-build`。
 
 ---
 

@@ -3,9 +3,9 @@
 #
 # 每台机器跑一个角色，四台凑成一套：
 #   control : postgres / redis / config / license-agent(桩)
-#   user    : user / license-sync(桩)
-#   media   : media / license-sync(桩)
-#   edge    : gateway / frontend / license-sync(桩)
+#   user    : user
+#   media   : media
+#   edge    : gateway / frontend
 #
 # 第一台（control）生成 .env，其它主机用 --import-env 复用同一份，保证密钥一致。
 #
@@ -19,10 +19,18 @@
 # 单机验证（四个角色同机）：
 #   sudo ./deploy.sh --role all
 #
-# 子命令：images / up / verify / down
+# 子命令：images / up / verify / down / upgrade
+#
+# 升级（每台角色主机分别执行；先 control，再 user / media / edge）：
+#   sudo ./deploy.sh upgrade --role control --tag 2026.12.15-133017
+#   sudo ./deploy.sh upgrade --role user    --tag 2026.12.15-133017
+#   sudo ./deploy.sh upgrade --role media   --tag 2026.12.15-133017
+#   sudo ./deploy.sh upgrade --role edge    --tag 2026.12.15-133017
+# 回滚（镜像级；数据库不倒退）：
+#   sudo ./deploy.sh upgrade --role control --rollback
 set -euo pipefail
 
-VERSION="2026-12-03.1"
+VERSION="2026-12-16.1"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE="$HERE"
 ROLE="control"
@@ -39,6 +47,7 @@ SAVEDIR=""
 LOADDIR=""
 WITH_INFRA=0
 PRUNE_OLD=0
+ROLLBACK=0
 CMD="all"
 
 while [[ $# -gt 0 ]]; do
@@ -55,11 +64,12 @@ while [[ $# -gt 0 ]]; do
     --registry-all) REGISTRY="${2%/}"; INFRA_ON_REG=1; shift 2 ;;
     --with-infra)   WITH_INFRA=1; shift ;;
     --prune-old)    PRUNE_OLD=1; shift ;;
+    --rollback)     ROLLBACK=1; shift ;;
     push)           CMD="push"; shift ;;
     save)           CMD="save"; shift ;;
     load)           CMD="load"; shift ;;
-    images|up|verify|down|all) CMD="$1"; shift ;;
-    -h|--help)      sed -n '2,24p' "$0"; exit 0 ;;
+    images|up|verify|down|upgrade|all) CMD="$1"; shift ;;
+    -h|--help)      sed -n '2,30p' "$0"; exit 0 ;;
     *) printf '未知参数: %s\n' "$1" >&2; exit 2 ;;
   esac
 done
@@ -68,6 +78,23 @@ done
 env_get() {
   [[ -f "$BASE/.env" ]] || return 0
   sed -n "s/^$1=//p" "$BASE/.env" 2>/dev/null | head -1
+}
+env_set() {
+  local k="$1" v="$2"
+  if grep -qE "^$k=" "$BASE/.env"; then
+    sed -i.bak "s|^$k=.*|$k=$v|" "$BASE/.env" && rm -f "$BASE/.env.bak"
+  else
+    printf '%s=%s\n' "$k" "$v" >> "$BASE/.env"
+  fi
+}
+# 2026.12.15-133017 -> 1215（短后缀，镜像名用）
+derive_suffix() {
+  local tag="$1"
+  if [[ "$tag" =~ ^[0-9]{4}\.([0-9]{2})\.([0-9]{2})-[0-9]+$ ]]; then
+    printf '%02d%02d' "$((10#${BASH_REMATCH[1]}))" "$((10#${BASH_REMATCH[2]}))"
+  else
+    printf '%s' "$tag"
+  fi
 }
 
 if [[ "$CMD" == "save" ]]; then SAVEDIR="${1:-$BASE/../yiyi-v3-images-$TAG}"; shift || true; fi
@@ -298,8 +325,15 @@ pull_image() {
 
 build_images() {
   say "3/6 构建本角色需要的补丁镜像: $IMGS"
-  local s img jar h1 h2 ctx JARDIR cid tmp=""
+  local s img jar h1 h2 ctx JARDIR cid tmp="" built_for=""
   JARDIR="$FIXDIR/out"
+
+  # 预构建 jar 只在 BUILT_FOR 与目标 tag 一致时使用，否则自动改为现打补丁
+  [[ -f "$FIXDIR/out/BUILT_FOR" ]] && built_for="$(tr -d '\r\n' < "$FIXDIR/out/BUILT_FOR")"
+  if [[ $REBUILD -eq 0 && "$built_for" != "$TAG" ]]; then
+    warn "fix-v2/out 版本=${built_for:-<无>} 与目标 $TAG 不一致 → 改为从官方镜像现打补丁"
+    REBUILD=1
+  fi
 
   if [[ $REBUILD -eq 1 ]]; then
     warn "--rebuild：从官方镜像现取 jar 重打补丁（需要能拉 ${JDK:-eclipse-temurin:21-jdk} / python 镜像）"
@@ -326,8 +360,20 @@ build_images() {
       pull_image "$img" || die "拉取失败: $img （重试或 GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh ...）"
     fi
     if [[ "$s" == "frontend" ]]; then
-      docker tag "$img" "$OUT_PREFIX/frontend:$IMG_SUFFIX"
-      ok "$OUT_PREFIX/frontend:$IMG_SUFFIX（官方镜像改 tag，无授权判定）"
+      # 官方 nginx 的 location / 会代理到 gateway 的 /_internal/portal，未配门户时
+      # gateway 返回 404，而 nginx 只把 502/503/504 回落官方 SPA —— 根路径会 404、
+      # 健康检查失败。这里把 404 一并纳入回落。
+      local fctx
+      fctx=$(mktemp -d)
+      cat > "$fctx/Dockerfile" <<'FE'
+ARG BASE
+FROM ${BASE}
+RUN sed -i 's|error_page 502 503 504 = @official_spa;|error_page 404 502 503 504 = @official_spa;|' /etc/nginx/conf.d/default.conf
+FE
+      docker build -q --build-arg BASE="$img" -t "$OUT_PREFIX/frontend:$IMG_SUFFIX" -f "$fctx/Dockerfile" "$fctx" >/dev/null \
+        || { rm -rf "$fctx"; die "构建 frontend 失败"; }
+      rm -rf "$fctx"
+      ok "$OUT_PREFIX/frontend:$IMG_SUFFIX（官方镜像 + 404 回落官方 SPA）"
       continue
     fi
     jar="$JARDIR/$s.jar"
@@ -501,6 +547,76 @@ cmd_load() {
   for i in $(image_list); do docker image inspect "$i" >/dev/null 2>&1 && printf '   %s\n' "$i"; done
 }
 
+# ---------------------------------------------------------------- 升级 / 回滚
+cmd_upgrade() {
+  [[ -f "$BASE/.env" ]] || die "缺 .env（全新部署请用 ./deploy.sh --role ...）"
+  local CUR_TAG CUR_SUFFIX PREV_TAG PREV_SUFFIX STAMP BAK DBU s
+  CUR_TAG="$(env_get YIYI_IMAGE_TAG)"; CUR_TAG="${CUR_TAG:-$(env_get YIYI_IMAGE_SUFFIX)}"
+  CUR_SUFFIX="$(env_get YIYI_IMAGE_SUFFIX)"
+
+  if [[ "$ROLLBACK" -eq 1 ]]; then
+    say "回滚（角色 $ROLE）"
+    [[ -f "$BASE/data/upgrade-state.env" ]] || die "缺 data/upgrade-state.env（没做过 upgrade？）"
+    PREV_TAG="$(sed -n 's/^PREV_TAG=//p' "$BASE/data/upgrade-state.env" | head -1)"
+    PREV_SUFFIX="$(sed -n 's/^PREV_SUFFIX=//p' "$BASE/data/upgrade-state.env" | head -1)"
+    [[ -n "$PREV_TAG" && -n "$PREV_SUFFIX" ]] || die "state 里没有 PREV_TAG/PREV_SUFFIX"
+    for s in $IMGS; do
+      docker image inspect "$OUT_PREFIX/$s:rollback-$PREV_TAG" >/dev/null 2>&1 \
+        || die "缺回滚镜像 $OUT_PREFIX/$s:rollback-$PREV_TAG"
+      docker tag "$OUT_PREFIX/$s:rollback-$PREV_TAG" "$OUT_PREFIX/$s:$PREV_SUFFIX"
+      ok "回滚镜像 $OUT_PREFIX/$s:$PREV_SUFFIX（来自 rollback-$PREV_TAG）"
+    done
+    env_set YIYI_IMAGE_TAG "$PREV_TAG"
+    env_set YIYI_IMAGE_SUFFIX "$PREV_SUFFIX"
+    DC up -d
+    ok "已切回 $PREV_TAG（数据未动；Flyway 不倒退）"
+    return 0
+  fi
+
+  say "升级（角色 $ROLE）：${CUR_TAG:-<未知>} -> $TAG"
+  [[ -n "$CUR_TAG" && -n "$CUR_SUFFIX" ]] || die ".env 缺少 YIYI_IMAGE_TAG / YIYI_IMAGE_SUFFIX"
+  IMG_SUFFIX="$(derive_suffix "$TAG")"
+  STAMP="$(date +%Y%m%d-%H%M%S)"; BAK="$BASE/backups/$STAMP"
+  mkdir -p "$BAK"
+  cp "$BASE/.env" "$BAK/env.bak"; chmod 600 "$BAK/env.bak"
+  if [[ -d "$BASE/data/license" ]]; then
+    tar czf "$BAK/license.tar.gz" -C "$BASE/data" license 2>/dev/null || true
+  fi
+  if [[ "$ROLE" == "control" || "$ROLE" == "all" ]]; then
+    DBU="$(env_get YIYI_DB_USER)"; DBU="${DBU:-yiyi}"
+    if [[ -n "$(DC ps -q postgres 2>/dev/null || true)" ]]; then
+      DC exec -T postgres pg_dumpall -U "$DBU" > "$BAK/pg.sql" \
+        || die "pg_dumpall 失败 —— 已中止，线上未改动"
+      ok "备份 pg.sql + env.bak + license.tar.gz -> backups/$STAMP"
+    else
+      warn "postgres 未运行，跳过数据库 dump（备份在 backups/$STAMP）"
+    fi
+  else
+    ok "备份 env.bak + license.tar.gz -> backups/$STAMP（数据库备份在 control 上做）"
+  fi
+
+  # 旧镜像留回滚标签
+  for s in $IMGS; do
+    if docker image inspect "$OUT_PREFIX/$s:$CUR_SUFFIX" >/dev/null 2>&1; then
+      docker tag "$OUT_PREFIX/$s:$CUR_SUFFIX" "$OUT_PREFIX/$s:rollback-$CUR_TAG"
+      ok "回滚镜像 $OUT_PREFIX/$s:rollback-$CUR_TAG"
+    else
+      warn "本地没有旧镜像 $OUT_PREFIX/$s:$CUR_SUFFIX（跳过回滚标签）"
+    fi
+  done
+
+  prepare_files
+  build_images
+  env_set YIYI_IMAGE_TAG "$TAG"
+  env_set YIYI_IMAGE_SUFFIX "$IMG_SUFFIX"
+  env_set YIYI_IMAGE_PREFIX "$OUT_PREFIX"
+  bring_up
+  verify
+  printf 'PREV_TAG=%s\nPREV_SUFFIX=%s\nCUR_TAG=%s\nCUR_SUFFIX=%s\nSTAMP=%s\n' \
+    "$CUR_TAG" "$CUR_SUFFIX" "$TAG" "$IMG_SUFFIX" "$STAMP" > "$BASE/data/upgrade-state.env"
+  ok "升级完成：$CUR_TAG -> $TAG（备份 backups/$STAMP）"
+}
+
 case "$CMD" in
   all)    preflight; gen_env; prepare_files
           if [[ $NOBUILD -eq 1 ]]; then warn "--no-build：跳过拉取与构建"; else build_images; fi
@@ -514,4 +630,5 @@ case "$CMD" in
   save)   preflight; cmd_save ;;
   load)   preflight; cmd_load ;;
   push)   preflight; gen_env; cmd_push ;;
+  upgrade) preflight; cmd_upgrade ;;
 esac
