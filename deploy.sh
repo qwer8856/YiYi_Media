@@ -19,7 +19,7 @@
 # 依赖：docker（含 compose v2）、curl
 set -euo pipefail
 
-VERSION="2026-12-03.1"
+VERSION="2026-12-16.1"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE="$HERE"
 TAG="2026.12.15-133017"

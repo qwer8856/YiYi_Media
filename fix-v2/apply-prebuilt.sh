@@ -8,7 +8,7 @@
 #   JARDIR=/root/jars bash apply-prebuilt.sh
 #   SERVICES="config" bash apply-prebuilt.sh
 #
-# 依赖：docker、官方 1206 基础镜像（本地没有会自动 pull）
+# 依赖：docker、官方 1215 基础镜像（本地没有会自动 pull）
 set -euo pipefail
 cd "$(dirname "$0")"
 
