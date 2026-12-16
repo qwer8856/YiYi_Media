@@ -2,7 +2,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # package-images.sh —— 把补丁镜像打包 / 推到镜像仓库 / 离线导入
 #
-#   ./package-images.sh push  --registry gongjuren8856 --tag 2026.12.15-133017 --alias 1210
+#   ./package-images.sh push  --registry gongjuren8856 --tag 2026.12.15-133017 --alias 1215
 #   ./package-images.sh save  --tag 2026.12.15-133017            # 离线包（dist/）
 #   ./package-images.sh load  dist/yiyi-images-2026.12.15-133017.tar
 #   ./package-images.sh verify --registry gongjuren8856 --tag 2026.12.15-133017
@@ -11,7 +11,7 @@
 # 可用 --from <前缀> / --tag <tag> 覆盖。只会处理这五个服务：
 #   config user media gateway frontend
 #
-# push 的 tag 规则：<registry>/<svc>:<完整tag>，另加一个短别名（--alias 1210）方便 compose 里写。
+# push 的 tag 规则：<registry>/<svc>:<完整tag>，另加一个短别名（--alias 1215）方便 compose 里写。
 # ─────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
 BASE="$(cd "$(dirname "$0")" && pwd)"

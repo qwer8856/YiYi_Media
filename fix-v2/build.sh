@@ -107,8 +107,8 @@ echo "== 3/5 改写校验入口 + 绑定层"
 docker run --rm -v "$PWD/work:/w" "$JDK_IMAGE" sh -c '
   set -e
   cd /w
-  VC=$(tr -d "\r\n" < verifier-name.txt)          # 形如 com/YiYi/license/core/x7d545182cf872605bf0a.class
-  VB=$(basename "$VC")                            # x7d545182cf872605bf0a.class
+  VC=$(tr -d "\r\n" < verifier-name.txt)          # 形如 com/YiYi/license/core/xf27100fc84eedcdca228.class
+  VB=$(basename "$VC")                            # xf27100fc84eedcdca228.class
   java -cp build:spring-core.jar PatchCore corepatch_src.class "corepatch/$VB" "$VC"
   java -cp build:spring-core.jar PatchCore runtime_src.class   corepatch/FileLicenseRuntime.class
   cp build/com/YiYi/license/core/StubClaims.class override/com/YiYi/license/core/

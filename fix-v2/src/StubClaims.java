@@ -6,7 +6,7 @@ import java.util.Set;
 /**
  * 授权判定桩：任何调用方（含 require/requireNodeAllocation 走的那条原生路径）都拿到 ACTIVE。
  *
- * 适配 2026.12.06-191922：
+ * 适配 2026.12.15-133017（构造与 1206 起相同）：
  *   LicenseClaims 新增第 18 个字段 RuntimeSyncProfile（运行时同步画像）。
  *   这里显式给一个 enabled=false 的空画像，而不是 null —— RuntimeSyncProfile.isActiveAt()
  *   会先判 enabled 再解引用，给 disabled 画像可以确保任何同步逻辑都不会因 null 抛 NPE。
