@@ -11,7 +11,7 @@
 #
 # 可选参数：
 #   --dir <路径>        部署根目录（默认本脚本所在目录）
-#   --tag <镜像tag>     默认 2026.12.15-133017
+#   --tag <镜像tag>     默认 2026.12.17-220154
 #   --ip <本机内网IP>   工作节点要访问的地址（默认自动探测）
 #   --rebuild           不用 out/ 里的成品 jar，改用 build.sh 对当前 tag 重打补丁
 #   --registry <前缀>   补丁镜像改用自己的仓库/前缀，例如 registry.example.com/yiyi
@@ -24,7 +24,7 @@ set -euo pipefail
 VERSION="2026-12-16.1"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE="$HERE"
-TAG="2026.12.15-133017"
+TAG="2026.12.17-220154"
 ADVERTISE_IP=""
 REBUILD=0
 PREBUILT=""
@@ -73,7 +73,7 @@ env_get() {
 IMG="${REGISTRY:-$(env_get YIYI_IMAGE_PREFIX)}"
 [[ -n "$IMG" ]] || IMG="yiyi-crack"
 IMG_SUFFIX="$(env_get YIYI_IMAGE_SUFFIX)"
-# 镜像 tag 直接用官方 tag（2026.12.15-133017），避免「短版本号 vs 完整 tag」记混
+# 镜像 tag 直接用官方 tag（2026.12.17-220154），避免「短版本号 vs 完整 tag」记混
 [[ -n "$IMG_SUFFIX" ]] || IMG_SUFFIX="$TAG"
 OFFICIAL="ghcr.io/yiyi-product"
 

@@ -1,9 +1,9 @@
 <#
 upgrade.ps1 —— 本机（Docker Desktop）演练/执行升级：把一套已跑起来的栈从旧 tag 换到新 tag
 
-  .\upgrade.ps1 -To 2026.12.15-133017                      # 用 .localtest\compose.yaml
-  .\upgrade.ps1 -To 2026.12.15-133017 -ComposeFile x.yaml  # 指定别的 compose（演练用）
-  .\upgrade.ps1 -To 2026.12.15-133017 -CheckOnly           # 只体检（拉镜像 + 验类结构）
+  .\upgrade.ps1 -To 2026.12.17-220154                      # 用 .localtest\compose.yaml
+  .\upgrade.ps1 -To 2026.12.17-220154 -ComposeFile x.yaml  # 指定别的 compose（演练用）
+  .\upgrade.ps1 -To 2026.12.17-220154 -CheckOnly           # 只体检（拉镜像 + 验类结构）
   .\upgrade.ps1 -Rollback -To 2026.12.10-132140            # 回滚镜像（数据不倒退）
 
 流程与 upgrade.sh 一致：体检 → 备份 → 建镜像 → 保留旧镜像为 rollback-<tag> → 改 compose 里的 tag → up -d → 验收。

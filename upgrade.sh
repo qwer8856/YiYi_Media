@@ -3,8 +3,8 @@
 # upgrade.sh —— 把已部署的 yiyi-media 从旧 tag 升到新 tag（保留数据，可回滚）
 #
 #   ./upgrade.sh                       # 升到 .env 里的 YIYI_BASE_TAG
-#   ./upgrade.sh 2026.12.15-133017     # 升到指定 tag
-#   ./upgrade.sh --check 2026.12.15-133017   # 只体检（拉镜像 + 验类结构），不动线上
+#   ./upgrade.sh 2026.12.17-220154     # 升到指定 tag
+#   ./upgrade.sh --check 2026.12.17-220154   # 只体检（拉镜像 + 验类结构），不动线上
 #   ./upgrade.sh --rollback           # 回滚到上一个 tag（用 backups/ 里记录的镜像名）
 #
 # 设计原则：
