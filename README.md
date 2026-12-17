@@ -4,7 +4,7 @@
 的 `v3-multi-host` 分支把控制面按角色分散到多台机器，本分支把它的授权判定摘掉，
 并自带完整部署脚本。
 
-- 镜像：`ghcr.io/yiyi-product/yiyi-media-{config,user,media,gateway,frontend}:2026.12.15-133017`
+- 镜像：`ghcr.io/yiyi-product/yiyi-media-{config,user,media,gateway,frontend}:2026.12.17-220154`
 - 形态：四类角色，每类一台（也可四合一单机跑）
 - edition：`DISTRIBUTED`
 
@@ -73,7 +73,7 @@ sudo ./deploy.sh --role all
 --self-ip <地址>       本机对内地址（默认自动探测 hostname -I 第一个）
 --config-host <地址>   control 的地址（非 control 角色必填）
 --user-host <地址>     user 的地址
---tag <镜像tag>        默认 2026.12.15-133017
+--tag <镜像tag>        默认 2026.12.17-220154
 --rebuild              从官方镜像现取 jar 重打补丁
 GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh ...   # ghcr 拉不动时
 ```
@@ -90,10 +90,10 @@ cd /opt/yiyi
 git pull
 chmod +x deploy.sh fix-v2/build.sh
 
-sudo ./deploy.sh upgrade --role control --tag 2026.12.15-133017
-sudo ./deploy.sh upgrade --role user    --tag 2026.12.15-133017
-sudo ./deploy.sh upgrade --role media   --tag 2026.12.15-133017
-sudo ./deploy.sh upgrade --role edge    --tag 2026.12.15-133017
+sudo ./deploy.sh upgrade --role control --tag 2026.12.17-220154
+sudo ./deploy.sh upgrade --role user    --tag 2026.12.17-220154
+sudo ./deploy.sh upgrade --role media   --tag 2026.12.17-220154
+sudo ./deploy.sh upgrade --role edge    --tag 2026.12.17-220154
 ```
 
 - 顺序：先 control，再 user / media / edge；升级会重建对应角色的容器。
@@ -105,12 +105,12 @@ sudo ./deploy.sh upgrade --role edge    --tag 2026.12.15-133017
 
 ## 补丁做了什么
 
-v3 的四个业务镜像与 v2 **完全相同**（同一个 `ghcr.io/yiyi-product/yiyi-media-<svc>:2026.12.15-133017`），
+v3 的四个业务镜像与 v2 **完全相同**（同一个 `ghcr.io/yiyi-product/yiyi-media-<svc>:2026.12.17-220154`），
 所以补丁逐字节复用到 4 个 jar 的内层 `BOOT-INF/lib/YiYi-license-core-0.0.1-SNAPSHOT.jar`：
 
 ```
 LicenseVerifier.class                沿用原类（它调用下面的 5 参入口）
-xf27100fc84eedcdca228.class          5 参 + 6 参两个校验入口 -> StubClaims.active(...)
+xf13fc03fc63894d42995.class          5 参 + 6 参两个校验入口 -> StubClaims.active(...)
 FileLicenseRuntime.class             绑定层 x1fa3b(LicenseValidation,Instant) -> 恒等返回
 StubClaims.class                     新增，edition 读环境变量 YIYI_DEPLOYMENT_MODE
 ```
@@ -233,11 +233,11 @@ volumes:
 
 | 项 | 状态 |
 |---|---|
-| 四个 jar 的补丁 | ✅ 与 v2 **同一批 1215 jar**（校验器类 `xf27100fc84eedcdca228`） |
+| 四个 jar 的补丁 | ✅ 与 v2 **同一批 1217 jar**（校验器类 `xf13fc03fc63894d42995`） |
 | compose 引用的本地文件 | ✅ 全部存在（`agent-stub/agent.py`、`config/license-public.runtime.jwk`、`postgres-init.sql`、`postgres-autotune.sh`） |
 | `docker compose config` 五角色渲染 | ✅ control→control 角色服务；user→user；media→media；edge→frontend+gateway；all→8 服务 |
 | **`--role all` 实机容器测试（2026-12-16，Docker Desktop host 网络）** | ✅ 8 容器 healthy；18085/18082/18083/18086 四服务 `ACTIVE / DISTRIBUTED`；经 edge 18080 初始化管理员成功；`capabilities` 为 `editionMatchesDeployment=true / externalManagedNodesAllowed=true`；`POST /api/config/nodes` HTTP 200 `PENDING / EXTERNAL`；桩 agent 收到 `/v1/node-allocations`，`/v1/proof` 0 次 |
-| **`deploy.sh upgrade` / `--rollback` 实跑（模拟 1210→1215）** | ✅ 备份 `pg.sql` + `env.bak` + `license.tar.gz`；旧镜像打 `rollback-<旧tag>`；重建补丁镜像后切 tag 并验收 `ACTIVE`；`--rollback` 能切回旧镜像 |
+| **`deploy.sh upgrade` / `--rollback` 实跑（1215 时期，模拟 1210→1215）** | ✅ 备份 `pg.sql` + `env.bak` + `license.tar.gz`；旧镜像打 `rollback-<旧tag>`；重建补丁镜像后切 tag 并验收 `ACTIVE`；`--rollback` 能切回旧镜像 |
 | `deploy.sh` 静态检查 | ✅ `bash -n` 通过 |
 | **跨机多主机（4 台真机）运行时** | ⚠️ 未实测：本次只在同一台机器以 `--role all` 跑通 host 网络与服务互通；跨机需放通 18085（config）、5432/6379（仅 control）、18082/18083/18086 等内网端口 |
 
@@ -253,7 +253,7 @@ sudo ./deploy.sh upgrade --role <角色> --rollback
 Flyway 不会倒退，要连数据一起回退需用 `backups/<时间戳>/pg.sql`（在 control 恢复）。
 
 回到官方镜像：把 `.env` 里 `YIYI_IMAGE_PREFIX` 改成 `ghcr.io/yiyi-product`、
-`YIYI_IMAGE_SUFFIX` 改成 `1215`，再 `./deploy.sh up --role <角色> --no-build`。
+`YIYI_IMAGE_SUFFIX` 改成 `1217`，再 `./deploy.sh up --role <角色> --no-build`。
 
 ---
 
