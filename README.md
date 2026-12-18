@@ -56,10 +56,14 @@ GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh     # ghcr 拉不动时走加速器
 ```bash
 cd ~/YiYi_Media
 git fetch origin v1-standalone && git checkout v1-standalone
-git stash push -- upgrade-standalone.sh 2>/dev/null || true
-git pull
+git stash push -m "pre-upgrade" -- upgrade-standalone.sh deploy.sh 2>/dev/null || true
+git merge --ff-only origin/v1-standalone
 git log --oneline -1
 ```
+
+> 合并被挡（`Your local changes ... would be overwritten by merge`）：`git status --short` 看文件，
+> `git diff --numstat -- <文件>` 判断是否只有权限位；`git stash push` 后再 merge，要保留就 `git stash pop`。
+> 未跟踪文件（如 `compose.heap-override.yaml`）不挡合并。
 
 **② 赋权**
 
@@ -303,7 +307,7 @@ YIYI_TELEGRAM_WEBHOOK_SECRET  YIYI_TELEGRAM_WEBHOOK_URL  YIYI_GOOGLE_CLIENT_ID
 ```
 
 `--rebuild` 会用 `fix-v2/build.sh` 从新镜像现取 jar 打补丁；类结构若变了会报
-`入口方法没按预期命中` 并中止。此时改 `fix-v2/src/PatchCore.java` 的 `VERIF` 一个常量即可
+`入口方法没按预期命中` 并中止。**先确认本地 fix-v2 是否最新**（`git log --oneline -1` 应为 `e2b8716`、`BUILT_FOR=2026.12.18-093814`）；1218 起不是只改 `VERIF` —— 8 参 nodeLease、`isProtectedBuild()`、`MBIND` 多 boolean 都在 `PatchCore.java` 里。
 （`build.sh` 已按方法描述符自动探测类名；1218 新增 8 参 nodeLease 入口 / `isProtectedBuild()` / MBIND 多 boolean，PatchCore 已适配）。
 
 > 1210 相对 1206 的变化：聚合镜像里的 jar 内容变了（`config/user/media/gateway` 四个 app.jar 与分布式版逐字节相同），
