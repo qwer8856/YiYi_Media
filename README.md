@@ -145,13 +145,13 @@ curl -s -X POST http://127.0.0.1:18085/api/config/nodes -H "Authorization: Beare
 | 位置 | 现象 | 处理 |
 |---|---|---|
 | ① | `git pull`/`git merge` 被 `upgrade.sh`（或 `backup.sh`、`package-images.sh`）挡住 | `git stash push -- upgrade.sh backup.sh package-images.sh` 或 `git checkout -- <文件>` 后重试；`git diff --numstat -- <文件>` 判断是否只有权限位 |
-| ① | 合并成功但 `BUILT_FOR`/`VERIF` 还是旧版 | `fix-v2` 没跟上：`git log --oneline -1` 应为 `bcfcb19`，重跑 `git merge --ff-only origin/main` |
+| ① | 合并成功但 `BUILT_FOR`/`VERIF` 还是旧版 | `fix-v2` 没跟上：`git log --oneline -1` 应为 `bcfcb19` 或更新，重跑 `git merge --ff-only origin/main` |
 | ① | `git merge --ff-only` 报 `not possible to fast-forward` | 本地多了提交 → `git log --oneline origin/main..HEAD` 看是什么，`git reset --hard origin/main`（丢弃本地提交）或先 `git stash` |
 | ① | 连不上 github | `git -c http.proxy= -c https.proxy= pull` |
 | ② | `Permission denied` | 漏了 `chmod +x upgrade.sh`；或在 docker 组 |
 | ③ | `BUILT_FOR` 不是目标 tag / grep 计数不对 | 没拉到最新提交，回到 ① |
 | ④ 1/6 | `5 参入口没命中` | 官方又重混淆了类名 → 改 `fix-v2/src/PatchCore.java` 的 `VERIF`（**线上未动**）；`build.sh` 自动探测类名，只有描述符变了才需要动手 |
-| ④ 1/6 | `patched … 5arg=3 6arg=1 bind=0` + `入口方法没按预期命中`（`StubClaims.class` 2671 B） | 本地 `fix-v2` 还是 1217 的 `PatchCore`（不认识 1218 的 `(LicenseValidation,Instant,boolean)` 绑定层）→ 先合到 `bcfcb19` 重跑；**不是官方又改结构** |
+| ④ 1/6 | `patched … 5arg=3 6arg=1 bind=0` + `入口方法没按预期命中`（`StubClaims.class` 2671 B） | 本地 `fix-v2` 还是 1217 的 `PatchCore`（不认识 1218 的 `(LicenseValidation,Instant,boolean)` 绑定层）→ 先合到 `bcfcb19` 或更新再重跑；**不是官方又改结构** |
 | ④ 1/6 | `m8=0` 或 `prot=0` | 本地 `PatchCore` 缺 1218 新增门（8 参 nodeLease / `isProtectedBuild`）→ 拉最新 `fix-v2`；`5arg=0` 或 `6arg=0` 才是官方又改结构 |
 | ④ 2/6 | `pg_dumpall 失败` | 容器名不是 `yiyi-postgres` 或 `YIYI_DB_USER` 不对（**线上未动**） |
 | ④ 4~5/6 | 有服务不是 `ACTIVE` | `./upgrade.sh --rollback` 秒回旧版，把报错贴出来 |
