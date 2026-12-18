@@ -101,6 +101,14 @@ sudo ./deploy.sh upgrade --role edge    --tag 2026.12.18-093814
 - 备份在 `backups/<时间戳>/`（`env.bak`、`license.tar.gz`，control 另有 `pg.sql`）。
 - 回滚（每台主机分别执行）：`sudo ./deploy.sh upgrade --role <角色> --rollback`（镜像级；Flyway 不倒退）。
 
+> 合并被挡（`Your local changes ... would be overwritten by merge`）：`git status --short` 看文件，
+> `git diff --numstat -- <文件>` 判断是否只有权限位；`git stash push -m "pre-upgrade" -- <文件>` 或 `git checkout -- <文件>` 后
+> `git merge --ff-only origin/v3-multi-host`（远端 HEAD `1504c6d`）。未跟踪文件不挡合并。
+>
+> `deploy.sh upgrade` 报 `5 参入口没命中` → 官方重混淆了类名；报 `bind=0`/`m8=0`/`prot=0` → 先确认本地 `fix-v2` 是最新版
+> （`cat fix-v2/out/BUILT_FOR` 应为 `2026.12.18-093814`，`grep 'VERIF   =' fix-v2/src/PatchCore.java` 应为 `x72f50bf1ac23add24dc2`），
+> 1218 起不是只改 `VERIF`（8 参 nodeLease、`isProtectedBuild()`、`MBIND` 多 boolean）。
+
 ---
 
 ## 补丁做了什么
