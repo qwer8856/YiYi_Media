@@ -8,12 +8,12 @@
 #   JARDIR=/root/jars bash apply-prebuilt.sh
 #   SERVICES="config" bash apply-prebuilt.sh
 #
-# 依赖：docker、官方 1217 基础镜像（本地没有会自动 pull）
+# 依赖：docker、官方 1218 基础镜像（本地没有会自动 pull）
 set -euo pipefail
 cd "$(dirname "$0")"
 
 JARDIR="${JARDIR:-$PWD/out}"
-TAG="${TAG:-2026.12.17-220154}"
+TAG="${TAG:-2026.12.18-093814}"
 PREFIX="${PREFIX:-yiyi-free}"
 SERVICES="${SERVICES:-config user media gateway}"
 
@@ -52,26 +52,26 @@ for s in $SERVICES; do
   else
     printf 'FROM %s\nUSER root\nCOPY app.jar /app/app.jar\n' "$img" > "$tmp/Dockerfile"
   fi
-  docker build -q -t "$PREFIX/$s:1217" -f "$tmp/Dockerfile" "$tmp" >/dev/null
+  docker build -q -t "$PREFIX/$s:1218" -f "$tmp/Dockerfile" "$tmp" >/dev/null
   rm -rf "$tmp"
 
   # 断言镜像里的 jar 就是我们要的那份
   h1=$(sha256sum "$JARDIR/$s.jar" | cut -d' ' -f1)
-  h2=$(docker run --rm --entrypoint sh "$PREFIX/$s:1217" -c 'sha256sum /app/app.jar' | cut -d' ' -f1)
+  h2=$(docker run --rm --entrypoint sh "$PREFIX/$s:1218" -c 'sha256sum /app/app.jar' | cut -d' ' -f1)
   [[ "$h1" == "$h2" ]] || die "$s 镜像内 jar 校验不符（期望 $h1，实际 $h2）"
-  ok "$PREFIX/$s:1217   内层 jar sha256=${h2:0:16}…"
+  ok "$PREFIX/$s:1218   内层 jar sha256=${h2:0:16}…"
 done
 
 say "3/3 完成"
 cat <<EOF
 
 镜像已就绪（用 docker image ls 可核对）：
-$(for s in $SERVICES; do printf '  %s/%s:1217\n' "$PREFIX" "$s"; done)
+$(for s in $SERVICES; do printf '  %s/%s:1218\n' "$PREFIX" "$s"; done)
 
 下一步（在部署目录执行）：
   cat > docker-compose.override.yml <<'YAML'
 services:
-$(for s in $SERVICES; do printf '  %s:\n    image: %s/%s:1217\n    pull_policy: never\n' "$s" "$PREFIX" "$s"; done)
+$(for s in $SERVICES; do printf '  %s:\n    image: %s/%s:1218\n    pull_policy: never\n' "$s" "$PREFIX" "$s"; done)
   license-center:
     profiles: ["_disabled"]
   license-agent:

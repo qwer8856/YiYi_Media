@@ -4,28 +4,19 @@ import java.time.Instant;
 import java.util.Set;
 
 /**
- * 授权判定桩：任何调用方（含 require/requireNodeAllocation 走的那条原生路径）都拿到 ACTIVE。
+ * 授权判定桩（2026.12.18-093814 适配）。
  *
- * 适配 2026.12.17-220154（构造与 1206 起相同）：
- *   LicenseClaims 新增第 18 个字段 RuntimeSyncProfile（运行时同步画像）。
- *   这里显式给一个 enabled=false 的空画像，而不是 null —— RuntimeSyncProfile.isActiveAt()
- *   会先判 enabled 再解引用，给 disabled 画像可以确保任何同步逻辑都不会因 null 抛 NPE。
- *
- * edition 由容器环境变量 YIYI_DEPLOYMENT_MODE 决定，一份补丁同时适配：
- *   STANDALONE   -> edition=STANDALONE（单机版 v1，内置节点）
- *   DISTRIBUTED  -> edition=DISTRIBUTED（分布式 v2/v3，外部节点）
- * 不设或其它值 -> DISTRIBUTED
- *
- * code 随调用路径变：
- *   op == null -> LICENSE_ACTIVE          （状态查询路径）
- *   op != null -> LICENSE_OPERATION_ALLOWED（操作级路径，门禁强制要求）
+ * 1218 新增两道门（都来自官方构建新增的方法）：
+ *   FileLicenseRuntime.verifyNodeAllocationReceipt(...)  -> 要求校验器 8 参入口
+ *       返回 state=ACTIVE 且 code=NODE_ALLOCATION_RECEIPT_OK
+ *   FileLicenseRuntime.isProtectedBuild()                -> 官方返回 true，会强制要求 nodeLease
+ * 补丁：8 参入口 -> receiptOk()（本类的 code）；isProtectedBuild() -> false。
  */
 public final class StubClaims {
 
     private StubClaims() {
     }
 
-    /** 必须覆盖 LicenseOperation 映射到的全部服务角色（v1 含 storage/play-agent）。 */
     private static final Set<String> AUDIENCES = Set.of(
             "config", "user", "media", "gateway",
             "storage", "frontend", "license-agent", "play-agent");
@@ -38,44 +29,29 @@ public final class StubClaims {
         return "DISTRIBUTED";
     }
 
-    /** 关闭状态（enabled=false，其余留空）——isActiveAt() 会直接返回 false。 */
     private static RuntimeSyncProfile disabledSyncProfile() {
         return new RuntimeSyncProfile(
-                false,   // enabled
-                null,    // endpoint
-                null,    // token
-                null,    // sourceRef
-                null,    // channel
-                false,   // telemetryMode
-                null,    // payloadKey
-                null,    // batchSize
-                null,    // intervalSeconds
-                null,    // notBefore
-                null,    // expiresAt
-                0);      // revision
+                false, null, null, null, null, false, null, null, null, null, null, 0);
+    }
+
+    private static LicenseClaims claims() {
+        Instant t = Instant.now();
+        Instant far = t.plusSeconds(86400L * 3650L);
+        return new LicenseClaims(
+                "YiYi-license/v2", "lic-local-v2-0001", "local",
+                "dep-local-0001", "dep-local-0001", "ACTIVE",
+                edition(), AUDIENCES, Set.of("*"),
+                Integer.MAX_VALUE, Integer.MAX_VALUE,
+                t, t, far, far, far, 1, disabledSyncProfile());
     }
 
     public static LicenseValidation active(String operation) {
-        Instant t = Instant.now();
-        Instant far = t.plusSeconds(86400L * 3650L);
-
-        LicenseClaims claims = new LicenseClaims(
-                "YiYi-license/v2",   // issuer
-                "lic-local-v2-0001", // licenseId
-                "local",             // customerId
-                "dep-local-0001",    // deploymentId
-                "dep-local-0001",    // leaseId
-                "ACTIVE",            // licenseStatus
-                edition(),           // edition（按部署形态）
-                AUDIENCES,           // audiences
-                Set.of("*"),         // features
-                Integer.MAX_VALUE,   // maxStorageNodes
-                Integer.MAX_VALUE,   // maxPlayAgentNodes
-                t, t, far, far, far, // issuedAt / notBefore / expiresAt / graceUntil / licenseNotAfter
-                1,                   // leaseVersion
-                disabledSyncProfile());
-
         String code = (operation != null) ? "LICENSE_OPERATION_ALLOWED" : "LICENSE_ACTIVE";
-        return new LicenseValidation(LicenseState.ACTIVE, claims, code, "ok");
+        return new LicenseValidation(LicenseState.ACTIVE, claims(), code, "ok");
+    }
+
+    /** 1218 节点分配凭证校验要求的 code。 */
+    public static LicenseValidation receiptOk() {
+        return new LicenseValidation(LicenseState.ACTIVE, claims(), "NODE_ALLOCATION_RECEIPT_OK", "ok");
     }
 }
