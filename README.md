@@ -64,8 +64,8 @@ for i in 1 2 3 4 5; do docker pull "$IMG" && break; sleep 10; done
 
 ```bash
 cd ~/YiYi_Media
-git stash push -- upgrade.sh 2>/dev/null || true      # 只挡权限位这类本地改动
-git pull                                             # 应到 89d5b1e 或更新
+git stash push -m "pre-upgrade" -- upgrade.sh backup.sh package-images.sh 2>/dev/null || true
+git pull                                             # 应到 bcfcb19 或更新（1218 适配）
 git log --oneline -1
 ```
 
@@ -74,6 +74,10 @@ git log --oneline -1
 ```bash
 git -c http.proxy= -c https.proxy= pull
 ```
+
+> 合并被挡（`Your local changes to the following files would be overwritten by merge`）时：先 `git status --short`
+> 看是哪些文件，`git diff --numstat -- <文件>` 判断有无内容改动；只有权限位就按上面的 `git stash push` 再 merge；
+> 确有内容要保留则 merge 后 `git stash pop`。未跟踪文件（如 `compose.heap-override.yaml`）不挡合并。
 
 **② 赋权**
 
@@ -90,6 +94,8 @@ ls -l upgrade.sh backup.sh | awk '{print $1, $NF}'
 ```bash
 cd ~/YiYi_Media
 cat fix-v2/out/BUILT_FOR           # 期望：2026.12.18-093814
+grep -n 'VERIF   =' fix-v2/src/PatchCore.java        # 期望：x72f50bf1ac23add24dc2
+grep -c 'isProtectedBuild' fix-v2/src/PatchCore.java # 期望：> 0（1218 新版标志；1217 旧版是 0）
 grep -c BUILT_FOR upgrade.sh       # 期望：> 0
 grep -c 'M5 in d' fix-v2/build.sh  # 期望：1
 ```
@@ -138,11 +144,15 @@ curl -s -X POST http://127.0.0.1:18085/api/config/nodes -H "Authorization: Beare
 
 | 位置 | 现象 | 处理 |
 |---|---|---|
-| ① | `git pull` 被 `upgrade.sh` 挡住 | `git stash push -- upgrade.sh` 或 `git checkout -- upgrade.sh` 后重试 |
+| ① | `git pull`/`git merge` 被 `upgrade.sh`（或 `backup.sh`、`package-images.sh`）挡住 | `git stash push -- upgrade.sh backup.sh package-images.sh` 或 `git checkout -- <文件>` 后重试；`git diff --numstat -- <文件>` 判断是否只有权限位 |
+| ① | 合并成功但 `BUILT_FOR`/`VERIF` 还是旧版 | `fix-v2` 没跟上：`git log --oneline -1` 应为 `bcfcb19`，重跑 `git merge --ff-only origin/main` |
+| ① | `git merge --ff-only` 报 `not possible to fast-forward` | 本地多了提交 → `git log --oneline origin/main..HEAD` 看是什么，`git reset --hard origin/main`（丢弃本地提交）或先 `git stash` |
 | ① | 连不上 github | `git -c http.proxy= -c https.proxy= pull` |
 | ② | `Permission denied` | 漏了 `chmod +x upgrade.sh`；或在 docker 组 |
 | ③ | `BUILT_FOR` 不是目标 tag / grep 计数不对 | 没拉到最新提交，回到 ① |
-| ④ 1/6 | `5 参入口没命中` | 官方改了校验器类名 → 改 `fix-v2/src/PatchCore.java` 的 `VERIF`（**线上未动**） |
+| ④ 1/6 | `5 参入口没命中` | 官方又重混淆了类名 → 改 `fix-v2/src/PatchCore.java` 的 `VERIF`（**线上未动**）；`build.sh` 自动探测类名，只有描述符变了才需要动手 |
+| ④ 1/6 | `patched … 5arg=3 6arg=1 bind=0` + `入口方法没按预期命中`（`StubClaims.class` 2671 B） | 本地 `fix-v2` 还是 1217 的 `PatchCore`（不认识 1218 的 `(LicenseValidation,Instant,boolean)` 绑定层）→ 先合到 `bcfcb19` 重跑；**不是官方又改结构** |
+| ④ 1/6 | `m8=0` 或 `prot=0` | 本地 `PatchCore` 缺 1218 新增门（8 参 nodeLease / `isProtectedBuild`）→ 拉最新 `fix-v2`；`5arg=0` 或 `6arg=0` 才是官方又改结构 |
 | ④ 2/6 | `pg_dumpall 失败` | 容器名不是 `yiyi-postgres` 或 `YIYI_DB_USER` 不对（**线上未动**） |
 | ④ 4~5/6 | 有服务不是 `ACTIVE` | `./upgrade.sh --rollback` 秒回旧版，把报错贴出来 |
 
@@ -154,15 +164,19 @@ docker exec -i yiyi-postgres psql -U yiyi -d postgres < backups/<时间戳>/pg.s
 ./upgrade.sh --rollback
 ```
 
-**下次官方发新 tag**：只改一个变量，其余照抄。
+**下次官方发新 tag**：先探路，别只改 `VERIF`。
 
 ```bash
-NEW_TAG=2026.XX.XX-XXXXXX      # ← 只改这里
+NEW_TAG=2026.XX.XX-XXXXXX
 cd ~/YiYi_Media && git pull && chmod +x upgrade.sh
 ./upgrade.sh --precheck $NEW_TAG
-./upgrade.sh --check    $NEW_TAG     # 报「5 参入口没命中」→ 改 PatchCore.VERIF
+./upgrade.sh --check    $NEW_TAG     # 失败看 5arg/6arg/m8/prot 哪项没命中
 ./upgrade.sh            $NEW_TAG
 ```
+
+> 1218 起不是「只改 VERIF」：新增 8 参 nodeLease 入口（2 重载）→ `StubClaims.receiptOk()`、
+> `FileLicenseRuntime.isProtectedBuild()` → false、绑定层 `(LicenseValidation,Instant,boolean)` 恒等返回。
+> `bind=0`/`m8=0`/`prot=0` 先确认本地 `PatchCore` 是不是最新版；`5arg=0` 或 `6arg=0` 才是官方又改结构。
 
 校验器类名对照（确定要不要改 `VERIF`）：`x190f769c4892f2f6c243`(2026.12.03-140711) → `xa54b03725f00f0195ad1`(2026.12.06-191922) → `x7d545182cf872605bf0a`(2026.12.10-132140) → `xf27100fc84eedcdca228`(2026.12.15-133017) → `x72f50bf1ac23add24dc2`(2026.12.18-093814)。
 
@@ -335,8 +349,9 @@ files/license-public.jwk                # 同上
 
 `--rebuild` 用 `fix-v2/build.sh` 从新镜像现取 jar 打补丁。类结构变了会报 `入口方法没按预期命中` 并中止，不会产出坏包。
 
-> **1218 只需要改一个常量**：校验器类从 `x7d545182cf872605bf0a` 重混淆为 `x72f50bf1ac23add24dc2`，
-> 方法名也全换了，但 `M5` / `M6` / `MBIND` 三个描述符常量**没变** —— 改 `fix-v2/src/PatchCore.java` 的 `VERIF` 即可。
+> **1218 不只是改常量**：校验器类 `xf13fc03fc63894d42995` → `x72f50bf1ac23add24dc2`；
+> 新增 8 参 nodeLease 入口（2 个重载）→ `StubClaims.receiptOk()`，`FileLicenseRuntime.isProtectedBuild()` → false，
+> 绑定层 `(LicenseValidation,Instant,boolean)` 恒等返回。`fix-v2/src/PatchCore.java` 已改好，别只改 `VERIF`。
 > 1218 的 fat jar 位置仍是 `/app/app.jar`（`deploy.sh` / `upgrade.sh` 无需改动）。
 
 ---
