@@ -2,7 +2,7 @@
 
 **独立分支，不依赖任何其它仓库或分支。** 一条命令从干净服务器起一套单机版。
 
-- 镜像：`ghcr.io/yiyi-product/yiyi-media-standalone:2026.12.18-093814`
+- 镜像：`ghcr.io/yiyi-product/yiyi-media-standalone:2026.12.22-135815`
 - 形态：一个聚合镜像（内置 8 个服务）+ postgres + redis
 - edition：`STANDALONE`（内置 Storage / Play Agent 节点）
 
@@ -27,7 +27,7 @@ chmod +x deploy.sh fix-v2/build.sh
 ```bash
 ./deploy.sh --app-port 8080 --play-port 9090   # 换端口
 ./deploy.sh --ip 10.0.0.8                      # 指定对外地址（内置节点的默认对外 host）
-./deploy.sh --tag 2026.12.18-093814            # 指定镜像 tag
+./deploy.sh --tag 2026.12.22-135815            # 指定镜像 tag
 ./deploy.sh --rebuild                          # 对当前 tag 现取 jar 重打补丁
 GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh     # ghcr 拉不动时走加速器
 ```
@@ -49,7 +49,7 @@ GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh     # ghcr 拉不动时走加速器
 > 单机版是**一个聚合镜像**：官方 `ghcr.io/yiyi-product/yiyi-media-standalone:<tag>` 里
 > `/opt/yiyi/services/` 有 5 个 jar，其中 `config / user / media / gateway` 参与授权判定。
 > 升级 = 用官方新 tag 镜像做基础、替换这 4 个 jar、重建容器；`data/` 原地不动。
-> 本次目标版本 **2026.12.18-093814**（上一版 2026.12.17-220154）。详见 [`docs/单机版-升级教程.md`](docs/单机版-升级教程.md)。
+> 本次目标版本 **2026.12.22-135815**（上一版 2026.12.18-093814）。详见 [`docs/单机版-升级教程.md`](docs/单机版-升级教程.md)。
 
 **① 拉库**
 
@@ -77,13 +77,13 @@ ls -l upgrade-standalone.sh | awk '{print $1, $NF}'
 
 ```bash
 cd ~/YiYi_Media
-cat fix-v2/out/BUILT_FOR                     # 期望 2026.12.18-093814
+cat fix-v2/out/BUILT_FOR                     # 期望 2026.12.22-135815
 grep -c 'M5 in d' fix-v2/build.sh            # 期望 1
-grep 'VERIF   =' fix-v2/src/PatchCore.java   # 期望 x72f50bf1ac23add24dc2
+grep 'VERIF   =' fix-v2/src/PatchCore.java   # 期望 xfb2ff362250cf836e144
 
-./upgrade-standalone.sh --precheck 2026.12.18-093814   # 本机条件（不联网/不动线上）
-./upgrade-standalone.sh --check    2026.12.18-093814   # 拉镜像 + 验补丁 jar（不动线上）
-./upgrade-standalone.sh            2026.12.18-093814   # 备份 → 建镜像 → 切 tag → 验收
+./upgrade-standalone.sh --precheck 2026.12.22-135815   # 本机条件（不联网/不动线上）
+./upgrade-standalone.sh --check    2026.12.22-135815   # 拉镜像 + 验补丁 jar（不动线上）
+./upgrade-standalone.sh            2026.12.22-135815   # 备份 → 建镜像 → 切 tag → 验收
 ```
 
 期望结尾：
@@ -165,8 +165,8 @@ config.jar  gateway.jar  media.jar  storage.jar  user.jar
 
 ```
 LicenseVerifier.class                沿用原类（它会调用下面的 5 参入口）
-x72f50bf1ac23add24dc2.class          5 参 + 6 参 + 8 参（1218 新增 nodeLease）-> StubClaims.active(...) / receiptOk()
-FileLicenseRuntime.class             绑定层 (LicenseValidation,Instant,boolean) -> 恒等返回；isProtectedBuild() -> false（1218 新增）
+xfb2ff362250cf836e144.class          5 参 + 6 参 + 8 参（1222 新增 nodeLease）-> StubClaims.active(...) / receiptOk()
+FileLicenseRuntime.class             绑定层 (LicenseValidation,Instant,boolean) -> 恒等返回；isProtectedBuild() -> false（1222 新增）
 StubClaims.class                     新增（含 receiptOk(): state=ACTIVE, code=NODE_ALLOCATION_RECEIPT_OK）
 ```
 
@@ -289,7 +289,7 @@ YIYI_TELEGRAM_WEBHOOK_SECRET  YIYI_TELEGRAM_WEBHOOK_URL  YIYI_GOOGLE_CLIENT_ID
 
 ## 换版本
 
-`fix-v2/out/*.jar` 只对 `2026.12.18-093814` 有效（可用 tag：`2026.12.10-132140`、`2026.12.18-093814`、`latest`，后者会漂移）。
+`fix-v2/out/*.jar` 只对 `2026.12.22-135815` 有效（可用 tag：`2026.12.10-132140`、`2026.12.22-135815`、`latest`，后者会漂移）。
 
 **已有部署要升级**（保留数据、自动备份、可回滚）——用升级脚本，不要重装：
 
@@ -307,14 +307,14 @@ YIYI_TELEGRAM_WEBHOOK_SECRET  YIYI_TELEGRAM_WEBHOOK_URL  YIYI_GOOGLE_CLIENT_ID
 ```
 
 `--rebuild` 会用 `fix-v2/build.sh` 从新镜像现取 jar 打补丁；类结构若变了会报
-`入口方法没按预期命中` 并中止。**先确认本地 fix-v2 是否最新**（`git log --oneline -1` 应为 `e2b8716` 或更新、`BUILT_FOR=2026.12.18-093814`）；1218 起不是只改 `VERIF` —— 8 参 nodeLease、`isProtectedBuild()`、`MBIND` 多 boolean 都在 `PatchCore.java` 里。
-（`build.sh` 已按方法描述符自动探测类名；1218 新增 8 参 nodeLease 入口 / `isProtectedBuild()` / MBIND 多 boolean，PatchCore 已适配）。
+`入口方法没按预期命中` 并中止。**先确认本地 fix-v2 是否最新**（`git log --oneline -1` 应为 `e2b8716` 或更新、`BUILT_FOR=2026.12.22-135815`）；1222 起不是只改 `VERIF` —— 8 参 nodeLease、`isProtectedBuild()`、`MBIND` 多 boolean 都在 `PatchCore.java` 里。
+（`build.sh` 已按方法描述符自动探测类名；1222 新增 8 参 nodeLease 入口 / `isProtectedBuild()` / MBIND 多 boolean，PatchCore 已适配）。
 
 > 1210 相对 1206 的变化：聚合镜像里的 jar 内容变了（`config/user/media/gateway` 四个 app.jar 与分布式版逐字节相同），
 > 校验器类名从 `xa54b03725f00f0195ad1` 重混淆为 `x7d545182cf872605bf0a`。
 >
-> 1218 相对 1217 的变化：校验器类名从 `xf13fc03fc63894d42995` 重混淆为 `x72f50bf1ac23add24dc2`；新增 8 参 nodeLease 入口（2 个重载）与 `isProtectedBuild()`，绑定层签名加了一个 boolean，
-> `LicenseClaims` 18 参构造未变；`M5`/`M6` 描述符未变。
+> 1218 相对 1217 的变化：校验器类名从 `xf13fc03fc63894d42995` 重混淆为 `x72f50bf1ac23add24dc2`；新增 8 参 nodeLease 入口（2 个重载）与 `isProtectedBuild()`，绑定层签名加了一个 boolean。
+> 1222 相对 1218 的变化：校验器类名 `x72f50bf1ac23add24dc2` → `xfb2ff362250cf836e144`，方法描述符与 `LicenseClaims` 18 参构造未变；`M5`/`M6` 描述符未变。
 
 ---
 
@@ -346,7 +346,7 @@ YIYI_TELEGRAM_WEBHOOK_SECRET  YIYI_TELEGRAM_WEBHOOK_URL  YIYI_GOOGLE_CLIENT_ID
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock alpine/git true   # 忽略
 ```
 
-更简单：`YIYI_IMAGE_PREFIX=ghcr.io/yiyi-product YIYI_IMAGE_SUFFIX=2026.12.18-093814` 写进
+更简单：`YIYI_IMAGE_PREFIX=ghcr.io/yiyi-product YIYI_IMAGE_SUFFIX=2026.12.22-135815` 写进
 `.env` 覆盖镜像名（官方镜像本地还有，不会重新拉），再 `./deploy.sh up`。
 
 ---

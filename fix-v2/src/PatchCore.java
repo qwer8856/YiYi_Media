@@ -10,22 +10,22 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 
 /**
- * 2026.12.18-093814 适配。
+ * 2026.12.22-135815 适配。
  *
- * 校验器 com/YiYi/license/core/x72f50bf1ac23add24dc2：
+ * 校验器 com/YiYi/license/core/xfb2ff362250cf836e144：
  *   5 参 (String,String,String,Instant,Duration)              -> StubClaims.active(null)
  *   6 参 (String,...,Duration,String)                         -> StubClaims.active(operation)
- *   8 参 (String×6,Instant,Duration) —— 1218 新增，nodeLease 凭证校验 -> StubClaims.receiptOk()
+ *   8 参 (String×6,Instant,Duration) —— 1222 新增，nodeLease 凭证校验 -> StubClaims.receiptOk()
  *
  * FileLicenseRuntime：
- *   (LicenseValidation,Instant,boolean) 绑定层 -> aload_1; areturn（1218 多了一个 boolean 参数）
- *   isProtectedBuild()Z  -> 1218 新增，官方恒 true；改成 iconst_0 以免强制要求 nodeLease
+ *   (LicenseValidation,Instant,boolean) 绑定层 -> aload_1; areturn（1222 多了一个 boolean 参数）
+ *   isProtectedBuild()Z  -> 1222 新增，官方恒 true；改成 iconst_0 以免强制要求 nodeLease
  */
 public final class PatchCore {
 
     private static final String STUB    = "com/YiYi/license/core/StubClaims";
     private static final String RET     = "Lcom/YiYi/license/core/LicenseValidation;";
-    private static final String VERIF   = "com/YiYi/license/core/x72f50bf1ac23add24dc2";
+    private static final String VERIF   = "com/YiYi/license/core/xfb2ff362250cf836e144";
     private static final String RUNTIME = "com/YiYi/license/core/FileLicenseRuntime";
 
     private static final String M5 =
