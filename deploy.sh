@@ -22,10 +22,10 @@
 # 子命令：images / up / verify / down / upgrade
 #
 # 升级（每台角色主机分别执行；先 control，再 user / media / edge）：
-#   sudo ./deploy.sh upgrade --role control --tag 2026.12.18-093814
-#   sudo ./deploy.sh upgrade --role user    --tag 2026.12.18-093814
-#   sudo ./deploy.sh upgrade --role media   --tag 2026.12.18-093814
-#   sudo ./deploy.sh upgrade --role edge    --tag 2026.12.18-093814
+#   sudo ./deploy.sh upgrade --role control --tag 2026.12.22-135815
+#   sudo ./deploy.sh upgrade --role user    --tag 2026.12.22-135815
+#   sudo ./deploy.sh upgrade --role media   --tag 2026.12.22-135815
+#   sudo ./deploy.sh upgrade --role edge    --tag 2026.12.22-135815
 # 回滚（镜像级；数据库不倒退）：
 #   sudo ./deploy.sh upgrade --role control --rollback
 set -euo pipefail
@@ -38,7 +38,7 @@ IMPORT_ENV=""
 SELF_IP=""
 CONFIG_HOST=""
 USER_HOST=""
-TAG="2026.12.18-093814"
+TAG="2026.12.22-135815"
 REBUILD=0
 NOBUILD=0
 REGISTRY=""
@@ -87,7 +87,7 @@ env_set() {
     printf '%s=%s\n' "$k" "$v" >> "$BASE/.env"
   fi
 }
-# 2026.12.18-093814 -> 1218（短后缀，镜像名用）
+# 2026.12.22-135815 -> 1222（短后缀，镜像名用）
 derive_suffix() {
   local tag="$1"
   if [[ "$tag" =~ ^[0-9]{4}\.([0-9]{2})\.([0-9]{2})-[0-9]+$ ]]; then
@@ -106,7 +106,7 @@ OFFICIAL="ghcr.io/yiyi-product"
 OUT_PREFIX="${REGISTRY:-$(env_get YIYI_IMAGE_PREFIX)}"
 [[ -n "$OUT_PREFIX" ]] || OUT_PREFIX="gongjuren8856"
 IMG_SUFFIX="$(env_get YIYI_IMAGE_SUFFIX)"
-[[ -n "$IMG_SUFFIX" ]] || IMG_SUFFIX="1218"
+[[ -n "$IMG_SUFFIX" ]] || IMG_SUFFIX="1222"
 
 # 三个基础镜像也可以换成自己的
 POSTGRES_IMAGE="${YIYI_POSTGRES_IMAGE:-$(env_get YIYI_POSTGRES_IMAGE)}"

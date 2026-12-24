@@ -1,9 +1,9 @@
 # fix-v2 —— 1203 授权补丁的修正版
 
-> **当前适配：`2026.12.18-093814`**（Spring Boot 4.0.8 / Java 21）。
-> 校验器类重新混淆为 `com/YiYi/license/core/x72f50bf1ac23add24dc2`，`LicenseClaims` 仍是 18 参构造，
+> **当前适配：`2026.12.22-135815`**（Spring Boot 4.0.8 / Java 21）。
+> 校验器类重新混淆为 `com/YiYi/license/core/xfb2ff362250cf836e144`，`LicenseClaims` 仍是 18 参构造，
 > `M5` / `M6` / `MBIND` 描述符未变。`fix-v2/out/*.jar` 已按此版本重打。
-> 上一版 `2026.12.17-220154` 的校验器类为 `xf13fc03fc63894d42995`；下文 1203/1206 的说明为历史记录。
+> 上一版 `2026.12.18-093814` 的校验器类为 `x72f50bf1ac23add24dc2`；下文 1203/1206 的说明为历史记录。
 
 针对 `ghcr.io/yiyi-product/yiyi-media-*:2026.12.06-191922`（Spring Boot **4.0.8** / Java **21**）。
 本目录是原 `1203 授权补丁包` 的**修正版**：原补丁能改出 `state=ACTIVE`，但改不动「加节点」那条路。

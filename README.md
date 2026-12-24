@@ -4,7 +4,7 @@
 的 `v3-multi-host` 分支把控制面按角色分散到多台机器，本分支把它的授权判定摘掉，
 并自带完整部署脚本。
 
-- 镜像：`ghcr.io/yiyi-product/yiyi-media-{config,user,media,gateway,frontend}:2026.12.18-093814`
+- 镜像：`ghcr.io/yiyi-product/yiyi-media-{config,user,media,gateway,frontend}:2026.12.22-135815`
 - 形态：四类角色，每类一台（也可四合一单机跑）
 - edition：`DISTRIBUTED`
 
@@ -73,7 +73,7 @@ sudo ./deploy.sh --role all
 --self-ip <地址>       本机对内地址（默认自动探测 hostname -I 第一个）
 --config-host <地址>   control 的地址（非 control 角色必填）
 --user-host <地址>     user 的地址
---tag <镜像tag>        默认 2026.12.18-093814
+--tag <镜像tag>        默认 2026.12.22-135815
 --rebuild              从官方镜像现取 jar 重打补丁
 GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh ...   # ghcr 拉不动时
 ```
@@ -90,10 +90,10 @@ cd /opt/yiyi
 git pull
 chmod +x deploy.sh fix-v2/build.sh
 
-sudo ./deploy.sh upgrade --role control --tag 2026.12.18-093814
-sudo ./deploy.sh upgrade --role user    --tag 2026.12.18-093814
-sudo ./deploy.sh upgrade --role media   --tag 2026.12.18-093814
-sudo ./deploy.sh upgrade --role edge    --tag 2026.12.18-093814
+sudo ./deploy.sh upgrade --role control --tag 2026.12.22-135815
+sudo ./deploy.sh upgrade --role user    --tag 2026.12.22-135815
+sudo ./deploy.sh upgrade --role media   --tag 2026.12.22-135815
+sudo ./deploy.sh upgrade --role edge    --tag 2026.12.22-135815
 ```
 
 - 顺序：先 control，再 user / media / edge；升级会重建对应角色的容器。
@@ -106,19 +106,19 @@ sudo ./deploy.sh upgrade --role edge    --tag 2026.12.18-093814
 > `git merge --ff-only origin/v3-multi-host`（远端 HEAD `1504c6d` 或更新）。未跟踪文件不挡合并。
 >
 > `deploy.sh upgrade` 报 `5 参入口没命中` → 官方重混淆了类名；报 `bind=0`/`m8=0`/`prot=0` → 先确认本地 `fix-v2` 是最新版
-> （`cat fix-v2/out/BUILT_FOR` 应为 `2026.12.18-093814`，`grep 'VERIF   =' fix-v2/src/PatchCore.java` 应为 `x72f50bf1ac23add24dc2`），
-> 1218 起不是只改 `VERIF`（8 参 nodeLease、`isProtectedBuild()`、`MBIND` 多 boolean）。
+> （`cat fix-v2/out/BUILT_FOR` 应为 `2026.12.22-135815`，`grep 'VERIF   =' fix-v2/src/PatchCore.java` 应为 `xfb2ff362250cf836e144`），
+> 1218 起不是只改 `VERIF`（8 参 nodeLease、`isProtectedBuild()`、`MBIND` 多 boolean）；1222 只是再换一次类名，逻辑同 1218。
 
 ---
 
 ## 补丁做了什么
 
-v3 的四个业务镜像与 v2 **完全相同**（同一个 `ghcr.io/yiyi-product/yiyi-media-<svc>:2026.12.18-093814`），
+v3 的四个业务镜像与 v2 **完全相同**（同一个 `ghcr.io/yiyi-product/yiyi-media-<svc>:2026.12.22-135815`），
 所以补丁逐字节复用到 4 个 jar 的内层 `BOOT-INF/lib/YiYi-license-core-0.0.1-SNAPSHOT.jar`：
 
 ```
 LicenseVerifier.class                沿用原类（它会调用下面的 5 参入口）
-x72f50bf1ac23add24dc2.class          5 参 + 6 参 + 8 参（1218 新增 nodeLease）-> StubClaims.active(...) / receiptOk()
+xfb2ff362250cf836e144.class          5 参 + 6 参 + 8 参（1218 新增 nodeLease）-> StubClaims.active(...) / receiptOk()
 FileLicenseRuntime.class             绑定层 (LicenseValidation,Instant,boolean) -> 恒等返回；isProtectedBuild() -> false（1218 新增）
 StubClaims.class                     新增（含 receiptOk(): state=ACTIVE, code=NODE_ALLOCATION_RECEIPT_OK）
 ```
@@ -241,7 +241,7 @@ volumes:
 
 | 项 | 状态 |
 |---|---|
-| 四个 jar 的补丁 | ✅ 与 v2 **同一批 1218 jar**（校验器类 `x72f50bf1ac23add24dc2`） |
+| 四个 jar 的补丁 | ✅ 与 v2 **同一批 1222 jar**（校验器类 `xfb2ff362250cf836e144`） |
 | compose 引用的本地文件 | ✅ 全部存在（`agent-stub/agent.py`、`config/license-public.runtime.jwk`、`postgres-init.sql`、`postgres-autotune.sh`） |
 | `docker compose config` 五角色渲染 | ✅ control→control 角色服务；user→user；media→media；edge→frontend+gateway；all→8 服务 |
 | **`--role all` 实机容器测试（2026-12-16，Docker Desktop host 网络）** | ✅ 8 容器 healthy；18085/18082/18083/18086 四服务 `ACTIVE / DISTRIBUTED`；经 edge 18080 初始化管理员成功；`capabilities` 为 `editionMatchesDeployment=true / externalManagedNodesAllowed=true`；`POST /api/config/nodes` HTTP 200 `PENDING / EXTERNAL`；桩 agent 收到 `/v1/node-allocations`，`/v1/proof` 0 次 |
@@ -261,7 +261,7 @@ sudo ./deploy.sh upgrade --role <角色> --rollback
 Flyway 不会倒退，要连数据一起回退需用 `backups/<时间戳>/pg.sql`（在 control 恢复）。
 
 回到官方镜像：把 `.env` 里 `YIYI_IMAGE_PREFIX` 改成 `ghcr.io/yiyi-product`、
-`YIYI_IMAGE_SUFFIX` 改成 `1218`，再 `./deploy.sh up --role <角色> --no-build`。
+`YIYI_IMAGE_SUFFIX` 改成 `1222`，再 `./deploy.sh up --role <角色> --no-build`。
 
 ---
 
