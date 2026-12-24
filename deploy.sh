@@ -77,7 +77,9 @@ done
 # 从已有 .env 读一个值（没有就返回空）
 env_get() {
   [[ -f "$BASE/.env" ]] || return 0
-  sed -n "s/^$1=//p" "$BASE/.env" 2>/dev/null | head -1
+  # awk 取第一行后立刻退出：不用 sed | head，避免 pipefail 下 head 提前关闭管道、
+  # sed 收到 SIGPIPE(141) 触发 set -e 把整个脚本中止（.env 有重复键时会到这一步）。
+  awk -v k="$1" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }' "$BASE/.env" 2>/dev/null
 }
 env_set() {
   local k="$1" v="$2"
@@ -178,7 +180,7 @@ gen_env() {
   # 直接 scp 到本机再跑 --role user，角色会停在 control，起错服务。
   if [[ -f "$BASE/.env" ]]; then
     local prev
-    prev=$(sed -n 's/^YIYI_DEPLOY_ROLE=//p' "$BASE/.env" | head -1)
+    prev=$(awk -v k="YIYI_DEPLOY_ROLE" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }' "$BASE/.env")
     ok ".env 已存在，沿用密钥（原角色 ${prev:-未知}）"
     [[ "$prev" == "$ROLE" ]] || warn "角色由 ${prev:-未知} 改为 $ROLE，将重写本机相关项"
   elif [[ -n "$IMPORT_ENV" ]]; then
@@ -234,7 +236,7 @@ EOF
     dbhost="${CONFIG_HOST:-$SELF_IP}"
   fi
   {
-    grep -v -E '^(YIYI_DEPLOY_ROLE|YIYI_ADVERTISE_HOST|YIYI_SERVER_HOST|YIYI_INFRA_BIND_HOST|YIYI_DB_HOST|YIYI_REDIS_HOST|COMPOSE_PROFILES|COMPOSE_FILE|YIYI_CONFIG_HOST|YIYI_USER_HOST|YIYI_IMAGE_PREFIX|YIYI_IMAGE_SUFFIX|YIYI_IMAGE_TAG)=' "$BASE/.env" || true
+    grep -v -E '^(YIYI_DEPLOY_ROLE|YIYI_ADVERTISE_HOST|YIYI_SERVER_HOST|YIYI_INFRA_BIND_HOST|YIYI_DB_HOST|YIYI_REDIS_HOST|COMPOSE_PROFILES|COMPOSE_FILE|YIYI_CONFIG_HOST|YIYI_USER_HOST|YIYI_IMAGE_PREFIX|YIYI_IMAGE_SUFFIX|YIYI_IMAGE_TAG|YIYI_POSTGRES_IMAGE|YIYI_REDIS_IMAGE|YIYI_AGENT_IMAGE)=' "$BASE/.env" || true
     echo "YIYI_DEPLOY_ROLE=$ROLE"
     echo "YIYI_SERVER_HOST=$SELF_IP"
     echo "YIYI_ADVERTISE_HOST=$SELF_IP"
@@ -557,8 +559,8 @@ cmd_upgrade() {
   if [[ "$ROLLBACK" -eq 1 ]]; then
     say "回滚（角色 $ROLE）"
     [[ -f "$BASE/data/upgrade-state.env" ]] || die "缺 data/upgrade-state.env（没做过 upgrade？）"
-    PREV_TAG="$(sed -n 's/^PREV_TAG=//p' "$BASE/data/upgrade-state.env" | head -1)"
-    PREV_SUFFIX="$(sed -n 's/^PREV_SUFFIX=//p' "$BASE/data/upgrade-state.env" | head -1)"
+    PREV_TAG="$(awk -v k="PREV_TAG" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }' "$BASE/data/upgrade-state.env")"
+    PREV_SUFFIX="$(awk -v k="PREV_SUFFIX" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }' "$BASE/data/upgrade-state.env")"
     [[ -n "$PREV_TAG" && -n "$PREV_SUFFIX" ]] || die "state 里没有 PREV_TAG/PREV_SUFFIX"
     for s in $IMGS; do
       docker image inspect "$OUT_PREFIX/$s:rollback-$PREV_TAG" >/dev/null 2>&1 \
