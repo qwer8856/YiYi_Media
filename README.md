@@ -60,6 +60,8 @@ for i in 1 2 3 4 5; do docker pull "$IMG" && break; sleep 10; done
 > 部署目录是从本仓库 `git clone` 的（有 `.git`）。本次目标版本 **2026.12.27-155100**（上一版 2026.12.25-123113）。
 > 全过程 5～10 分钟，数据目录原地不动，自动备份，可秒级回滚。
 
+> **懒人版一条命令**：`git pull --ff-only && sudo ./install.sh` —— `install.sh` 自动探测 ghcr 最新正式版 tag（排除 beta）：已是最新就提示并退出；否则直接调 `upgrade.sh`（体检 → 备份 → 建补丁镜像 → 切 tag → 验收）。也支持 `./install.sh --check`（只体检）、`./install.sh --force`（同 tag 强制重建）、`./install.sh --rollback`、`./install.sh 2026.12.27-155100`（指定 tag）、`./install.sh --prebuilt gongjuren8856`。
+
 **① 拉库**
 
 ```bash

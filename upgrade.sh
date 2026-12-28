@@ -328,7 +328,10 @@ if [[ -n "$PREBUILT" ]]; then
 else
 say "3/6 构建新 tag 的补丁镜像"
 for s in $SERVICES; do
-  src="$TMP/$s.jar"; [[ -f "$BASE/fix-v2/out/$s.jar" ]] && src="$BASE/fix-v2/out/$s.jar"
+  # 现打的补丁 jar 在 $TMP/$s.jar；只有本次没有现打（BUILT_FOR 与目标一致走现成 jar）时才回落到 fix-v2/out。
+  # 旧逻辑无条件优先 fix-v2/out，会在「fix-v2/out 版本 ≠ 目标 tag」时把旧版补丁 jar 打进新镜像。
+  if [[ -f "$TMP/$s.jar" ]]; then src="$TMP/$s.jar"; else src="$BASE/fix-v2/out/$s.jar"; fi
+  [[ -s "$src" ]] || die "$s 找不到可用的补丁 jar（$TMP/$s.jar 与 fix-v2/out/$s.jar 都不存在）"
   ctx="$(mktemp -d)"; cp "$src" "$ctx/app.jar"
   buser=$(docker inspect --format '{{.Config.User}}' "$OFFICIAL/yiyi-media-$s:$NEW_TAG" | tr -d '\r')
   if [[ -n "$buser" ]]; then
