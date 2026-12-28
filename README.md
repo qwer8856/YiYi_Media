@@ -88,13 +88,14 @@ GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh ...   # ghcr 拉不动时
 ```bash
 cd /opt/yiyi
 git pull
-chmod +x deploy.sh fix-v2/build.sh
+chmod +x deploy.sh fix-v2/build.sh install.sh
 
 sudo ./deploy.sh upgrade --role control --tag 2026.12.27-155100
 sudo ./deploy.sh upgrade --role user    --tag 2026.12.27-155100
 sudo ./deploy.sh upgrade --role media   --tag 2026.12.27-155100
 sudo ./deploy.sh upgrade --role edge    --tag 2026.12.27-155100
 ```
+- 嫌逐角色手敲麻烦：每台主机 `git pull --ff-only && sudo ./install.sh` —— 读 `.env` 的 `YIYI_DEPLOY_ROLE`，自动探测 ghcr 最新正式版 tag，然后调 `deploy.sh upgrade --role <本机角色> --tag <tag>`；支持 `--force`（同 tag 强制重建）、`--rollback`、`--role X`、显式 tag。
 
 - 顺序：先 control，再 user / media / edge；升级会重建对应角色的容器。
 - 默认使用仓库内 `fix-v2/out`（`BUILT_FOR` 必须等于目标 tag）；不一致或加 `--rebuild` 时从官方镜像现取 jar 打补丁。
