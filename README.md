@@ -60,7 +60,7 @@ for i in 1 2 3 4 5; do docker pull "$IMG" && break; sleep 10; done
 > 部署目录是从本仓库 `git clone` 的（有 `.git`）。本次目标版本 **2026.12.27-155100**（上一版 2026.12.25-123113）。
 > 全过程 5～10 分钟，数据目录原地不动，自动备份，可秒级回滚。
 
-> **懒人版一条命令**：`git pull --ff-only && sudo ./install.sh` —— `install.sh` 自动探测 ghcr 最新正式版 tag（排除 beta）：已是最新就提示并退出；否则直接调 `upgrade.sh`（体检 → 备份 → 建补丁镜像 → 切 tag → 验收）。也支持 `./install.sh --check`（只体检）、`./install.sh --force`（同 tag 强制重建）、`./install.sh --rollback`、`./install.sh 2026.12.27-155100`（指定 tag）、`./install.sh --prebuilt gongjuren8856`、`./install.sh --fast`（或 `--no-backup`：跳过备份；v2 的 `--fast` 还直接拉 `gongjuren8856/*` 预构建镜像、本机不重建，最接近官方 `install.sh` 的体验）。
+> **懒人版一条命令（仿官方 `install.sh`）**：`git pull --ff-only && sudo ./install.sh` —— 不备份、不在本机打补丁：直接 `docker pull gongjuren8856/*:latest`（我们自己推的补丁镜像）→ 改 `.env` → `docker compose up -d` → 等健康并验 ACTIVE，和官方 `install.sh` 拉 `:latest` 重建是同一种升级方式。也支持 `./install.sh 2026.12.27-155100`（指定版本 tag）、`./install.sh --rollback`（切回上次记录的镜像）、`./install.sh --help`。要“体检 / 先备份 / 本机重打补丁”用 `./upgrade.sh`（`--check`、`--no-backup`、`--prebuilt gongjuren8856` 等）。官方发新版后需我先同步并把新版本打成 `:latest` 推到 `gongjuren8856`。
 
 **① 拉库**
 
