@@ -40,10 +40,11 @@ detect_latest(){
 }
 
 ROLE="$(env_get YIYI_DEPLOY_ROLE)"; [[ -n "$ROLE" ]] || ROLE="control"
-TARGET=""; FORCE=0
+TARGET=""; FORCE=0; NOBK=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --force)    FORCE=1; shift ;;
+    --fast|--no-backup) NOBK=1; shift ;;
     --role)     ROLE="$2"; shift 2 ;;
     --role=*)   ROLE="${1#*=}"; shift ;;
     --rollback) exec ./deploy.sh upgrade --role "$ROLE" --rollback ;;
@@ -70,4 +71,5 @@ if [[ "$CUR" == "$TARGET" && "$FORCE" != "1" ]]; then
   ok "本机角色 $ROLE 已是最新正式版 $TARGET，无需升级（强制重建：./install.sh --force）"
   exit 0
 fi
+if [[ "$NOBK" == "1" ]]; then exec ./deploy.sh upgrade --role "$ROLE" --tag "$TARGET" --no-backup; fi
 exec ./deploy.sh upgrade --role "$ROLE" --tag "$TARGET"

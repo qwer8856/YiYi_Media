@@ -41,6 +41,7 @@ USER_HOST=""
 TAG="2026.12.27-155100"
 REBUILD=0
 NOBUILD=0
+NO_BACKUP=0
 REGISTRY=""
 INFRA_ON_REG=0
 SAVEDIR=""
@@ -65,6 +66,7 @@ while [[ $# -gt 0 ]]; do
     --with-infra)   WITH_INFRA=1; shift ;;
     --prune-old)    PRUNE_OLD=1; shift ;;
     --rollback)     ROLLBACK=1; shift ;;
+    --no-backup)    NO_BACKUP=1; shift ;;
     push)           CMD="push"; shift ;;
     save)           CMD="save"; shift ;;
     load)           CMD="load"; shift ;;
@@ -578,6 +580,11 @@ cmd_upgrade() {
   say "升级（角色 $ROLE）：${CUR_TAG:-<未知>} -> $TAG"
   [[ -n "$CUR_TAG" && -n "$CUR_SUFFIX" ]] || die ".env 缺少 YIYI_IMAGE_TAG / YIYI_IMAGE_SUFFIX"
   IMG_SUFFIX="$(derive_suffix "$TAG")"
+  if [[ "$NO_BACKUP" == "1" ]]; then
+    say "备份（--no-backup：跳过）"
+    warn "按 --no-backup 跳过 env/license/pg.sql 备份 —— 回滚只能回镜像；Flyway 单向，数据库回退需自行提前备份"
+    STAMP="nobackup-$(date +%Y%m%d-%H%M%S)"
+  else
   STAMP="$(date +%Y%m%d-%H%M%S)"; BAK="$BASE/backups/$STAMP"
   mkdir -p "$BAK"
   cp "$BASE/.env" "$BAK/env.bak"; chmod 600 "$BAK/env.bak"
@@ -595,6 +602,7 @@ cmd_upgrade() {
     fi
   else
     ok "备份 env.bak + license.tar.gz -> backups/$STAMP（数据库备份在 control 上做）"
+  fi
   fi
 
   # 旧镜像留回滚标签
@@ -616,7 +624,7 @@ cmd_upgrade() {
   verify
   printf 'PREV_TAG=%s\nPREV_SUFFIX=%s\nCUR_TAG=%s\nCUR_SUFFIX=%s\nSTAMP=%s\n' \
     "$CUR_TAG" "$CUR_SUFFIX" "$TAG" "$IMG_SUFFIX" "$STAMP" > "$BASE/data/upgrade-state.env"
-  ok "升级完成：$CUR_TAG -> $TAG（备份 backups/$STAMP）"
+  if [[ "$NO_BACKUP" == "1" ]]; then ok "升级完成：$CUR_TAG -> $TAG（--no-backup：本次未备份）"; else ok "升级完成：$CUR_TAG -> $TAG（备份 backups/$STAMP）"; fi
 }
 
 case "$CMD" in
