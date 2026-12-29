@@ -1,12 +1,12 @@
-# YiYi Media v2 分布式 —— 1227 授权绕过补丁 + 全新部署包
+# YiYi Media v2 分布式 —— 1229 授权绕过补丁 + 全新部署包
 
-面向 `ghcr.io/yiyi-product/yiyi-media-*:2026.12.27-155100`（Spring Boot 4.0.8 / Java 21）。
+面向 `ghcr.io/yiyi-product/yiyi-media-*:2026.12.29-150025`（Spring Boot 4.0.8 / Java 21）。
 一条命令把这套分布式控制面装起来，或把已有的旧版本升上来。
 
-> 本仓库只做两件事：**给 1227 的四个 Java 服务打补丁**、**用补丁镜像起一套完整栈**。
+> 本仓库只做两件事：**给 1229 的四个 Java 服务打补丁**、**用补丁镜像起一套完整栈**。
 > 不动原生库 `libyiyi_license_native.so`，不注入动态库，不改 license-agent。
 >
-> 已部署 1210/1206/1203 的，直接看下一节 **[升级已有部署](#升级已有部署克隆安装的三步)**：拉库 → 赋权 → `./upgrade.sh 2026.12.27-155100`（自动备份 + 可秒级回滚）。
+> 已部署 1210/1206/1203 的，直接看下一节 **[升级已有部署](#升级已有部署克隆安装的三步)**：拉库 → 赋权 → `./upgrade.sh 2026.12.29-150025`（自动备份 + 可秒级回滚）。
 
 ---
 
@@ -22,7 +22,7 @@ chmod +x deploy.sh fix-v2/build.sh
 ./deploy.sh
 ```
 
-`deploy.sh` 会：检查环境 → 生成 `.env`（含不可再生密钥）→ 拉 1227 官方镜像 →
+`deploy.sh` 会：检查环境 → 生成 `.env`（含不可再生密钥）→ 拉 1229 官方镜像 →
 用 `fix-v2/out/*.jar` 构建补丁镜像 → 起 8 个服务 → 验收四服务 `ACTIVE`。
 
 跑完打印网页地址、初始化令牌、建管理员命令。
@@ -38,7 +38,7 @@ GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh
 手工拉单个镜像：
 
 ```bash
-IMG=ghcr.io/yiyi-product/yiyi-media-gateway:2026.12.27-155100
+IMG=ghcr.io/yiyi-product/yiyi-media-gateway:2026.12.29-150025
 for i in 1 2 3 4 5; do docker pull "$IMG" && break; sleep 10; done
 ```
 
@@ -57,17 +57,17 @@ for i in 1 2 3 4 5; do docker pull "$IMG" && break; sleep 10; done
 
 ## 升级已有部署（克隆安装的，三步）
 
-> 部署目录是从本仓库 `git clone` 的（有 `.git`）。本次目标版本 **2026.12.27-155100**（上一版 2026.12.25-123113）。
+> 部署目录是从本仓库 `git clone` 的（有 `.git`）。本次目标版本 **2026.12.29-150025**（上一版 2026.12.27-155100）。
 > 全过程 5～10 分钟，数据目录原地不动，自动备份，可秒级回滚。
 
-> **懒人版一条命令（仿官方 `install.sh`）**：`git pull --ff-only && sudo ./install.sh` —— 不备份、不在本机打补丁：直接 `docker pull gongjuren8856/*:latest`（我们自己推的补丁镜像）→ 改 `.env` → `docker compose up -d` → 等健康并验 ACTIVE，和官方 `install.sh` 拉 `:latest` 重建是同一种升级方式。也支持 `./install.sh 2026.12.27-155100`（指定版本 tag）、`./install.sh --rollback`（切回上次记录的镜像）、`./install.sh --help`。要“体检 / 先备份 / 本机重打补丁”用 `./upgrade.sh`（`--check`、`--no-backup`、`--prebuilt gongjuren8856` 等）。官方发新版后需我先同步并把新版本打成 `:latest` 推到 `gongjuren8856`。
+> **懒人版一条命令（仿官方 `install.sh`）**：`git pull --ff-only && sudo ./install.sh` —— 不备份、不在本机打补丁：直接 `docker pull gongjuren8856/*:latest`（我们自己推的补丁镜像）→ 改 `.env` → `docker compose up -d` → 等健康并验 ACTIVE，和官方 `install.sh` 拉 `:latest` 重建是同一种升级方式。也支持 `./install.sh 2026.12.29-150025`（指定版本 tag）、`./install.sh --rollback`（切回上次记录的镜像）、`./install.sh --help`。要“体检 / 先备份 / 本机重打补丁”用 `./upgrade.sh`（`--check`、`--no-backup`、`--prebuilt gongjuren8856` 等）。官方发新版后需我先同步并把新版本打成 `:latest` 推到 `gongjuren8856`。
 
 **① 拉库**
 
 ```bash
 cd ~/YiYi_Media
 git stash push -m "pre-upgrade" -- upgrade.sh backup.sh package-images.sh 2>/dev/null || true
-git pull                                             # 应到 c2c320b 或更新（含 1227 适配）
+git pull                                             # 应到 c2c320b 或更新（含 1229 适配）
 git log --oneline -1
 ```
 
@@ -95,8 +95,8 @@ ls -l upgrade.sh backup.sh | awk '{print $1, $NF}'
 
 ```bash
 cd ~/YiYi_Media
-cat fix-v2/out/BUILT_FOR           # 期望：2026.12.27-155100
-grep -n 'VERIF   =' fix-v2/src/PatchCore.java        # 期望：xa4ad96ef97ad0e7cb4cd
+cat fix-v2/out/BUILT_FOR           # 期望：2026.12.29-150025
+grep -n 'VERIF   =' fix-v2/src/PatchCore.java        # 期望：xa745e64b9a7c2533d914
 grep -c 'isProtectedBuild' fix-v2/src/PatchCore.java # 期望：> 0（1218 起新版标志；1217 旧版是 0）
 grep -c BUILT_FOR upgrade.sh       # 期望：> 0
 grep -c 'M5 in d' fix-v2/build.sh  # 期望：1
@@ -106,20 +106,20 @@ grep -c 'M5 in d' fix-v2/build.sh  # 期望：1
 
 ```bash
 cd ~/YiYi_Media
-./upgrade.sh 2026.12.27-155100
+./upgrade.sh 2026.12.29-150025
 ```
 
 不在本机打补丁、直接拉已推好的成品镜像（二选一）：
 
 ```bash
-./upgrade.sh --prebuilt gongjuren8856 2026.12.27-155100
+./upgrade.sh --prebuilt gongjuren8856 2026.12.29-150025
 ```
 
 **⑤ 成功判定**（脚本自己打印，核对这四行）
 
 ```
-== 1/6 体检   ✓ fix-v2/out 预构建版本: 2026.12.27-155100
-== 3/6 建镜像 ✓ yiyi-crack/config:2026.12.27-155100（839 MB）
+== 1/6 体检   ✓ fix-v2/out 预构建版本: 2026.12.29-150025
+== 3/6 建镜像 ✓ yiyi-crack/config:2026.12.29-150025（839 MB）
 == 4/6 切 tag  Container yiyi-config/user/media/gateway/frontend Started
 == 5/6 验收   18085/18082/18083/18086 → state=ACTIVE
               flyway yiyi_config = 178 / yiyi_user = 332 / yiyi_media = 464（示例值，以实际打印为准）
@@ -180,7 +180,7 @@ cd ~/YiYi_Media && git pull && chmod +x upgrade.sh
 > `FileLicenseRuntime.isProtectedBuild()` → false、绑定层 `(LicenseValidation,Instant,boolean)` 恒等返回。
 > `bind=0`/`m8=0`/`prot=0` 先确认本地 `PatchCore` 是不是最新版；`5arg=0` 或 `6arg=0` 才是官方又改结构。
 
-校验器类名对照（确定要不要改 `VERIF`）：`x190f769c4892f2f6c243`(2026.12.03-140711) → `xa54b03725f00f0195ad1`(2026.12.06-191922) → `x7d545182cf872605bf0a`(2026.12.10-132140) → `xf27100fc84eedcdca228`(2026.12.15-133017) → `xf13fc03fc63894d42995`(2026.12.17-220154) → `x72f50bf1ac23add24dc2`(2026.12.18-093814) → `xfb2ff362250cf836e144`(2026.12.22-135815) → `xcde854615e0b91497972`(2026.12.25-123113) → `xa4ad96ef97ad0e7cb4cd`(2026.12.27-155100)。
+校验器类名对照（确定要不要改 `VERIF`）：`x190f769c4892f2f6c243`(2026.12.03-140711) → `xa54b03725f00f0195ad1`(2026.12.06-191922) → `x7d545182cf872605bf0a`(2026.12.10-132140) → `xf27100fc84eedcdca228`(2026.12.15-133017) → `xf13fc03fc63894d42995`(2026.12.17-220154) → `x72f50bf1ac23add24dc2`(2026.12.18-093814) → `xfb2ff362250cf836e144`(2026.12.22-135815) → `xcde854615e0b91497972`(2026.12.25-123113) → `xa4ad96ef97ad0e7cb4cd`(2026.12.27-155100) → `xa745e64b9a7c2533d914`(2026.12.29-150025)。
 
 一页版与逐步 SOP 见 [`docs/升级速查.md`](docs/升级速查.md)、[`docs/升级操作手册.md`](docs/升级操作手册.md)。
 
@@ -228,7 +228,7 @@ files/                   占位 lease.jwt / license-public.jwk
 │   └── license-public.jwk    占位公钥
 ├── agent-stub/agent.py       桩 license-agent（让「新增节点」能过）
 ├── fix-v2/                   补丁工具包
-│   ├── out/*.jar             四个已打好的 jar（1227 专用，开箱可用）
+│   ├── out/*.jar             四个已打好的 jar（1229 专用，开箱可用）
 │   ├── build.sh              对其它 tag 现场打补丁
 │   ├── patch_jar2.py         注入器
 │   ├── verify_patch.py       结构校验
@@ -245,13 +245,13 @@ files/                   占位 lease.jwt / license-public.jwk
 
 ## 补丁做了什么
 
-1227 的授权判定在 Java 层有六处门，全部短路：
+1229 的授权判定在 Java 层有六处门，全部短路：
 
 ```
 LicenseVerifier.verify(...)                      -> 桩，返回 ACTIVE
-xa4ad96ef97ad0e7cb4cd  5 参校验入口（3 个重载）   -> StubClaims.active(null)
-xa4ad96ef97ad0e7cb4cd  6 参校验入口（带 operation）-> StubClaims.active(op)
-xa4ad96ef97ad0e7cb4cd  8 参校验入口（2 个重载，1218 新增，nodeLease 凭证）-> StubClaims.receiptOk()（code=NODE_ALLOCATION_RECEIPT_OK）
+xa745e64b9a7c2533d914  5 参校验入口（3 个重载）   -> StubClaims.active(null)
+xa745e64b9a7c2533d914  6 参校验入口（带 operation）-> StubClaims.active(op)
+xa745e64b9a7c2533d914  8 参校验入口（2 个重载，1218 新增，nodeLease 凭证）-> StubClaims.receiptOk()（code=NODE_ALLOCATION_RECEIPT_OK）
 FileLicenseRuntime.isProtectedBuild()             -> 恒等 false（1218 新增；否则强制要求 nodeLease）
 FileLicenseRuntime 的绑定层 (LicenseValidation,Instant,boolean) -> 恒等返回（1218 起多一个 boolean 参数）
 ```
@@ -260,7 +260,7 @@ FileLicenseRuntime 的绑定层 (LicenseValidation,Instant,boolean) -> 恒等返
 外层 jar 其余条目原样保留，内层 jar 以 `ZIP_STORED` 写回。
 
 > 版本说明：1203 里这个校验器类叫 `x190f769c4892f2f6c243`，1206 重新混淆成 `xa54b03725f00f0195ad1`，
-> 1210 为 `x7d545182cf872605bf0a`，1215 为 `xf27100fc84eedcdca228`，1217 为 `xf13fc03fc63894d42995`，1218 为 `x72f50bf1ac23add24dc2`，1222 为 `xfb2ff362250cf836e144`，1225 为 `xcde854615e0b91497972`，1227 为 **`xa4ad96ef97ad0e7cb4cd`**；5 参入口有 3 个同描述符重载（混淆器把一堆方法改成同名）。
+> 1210 为 `x7d545182cf872605bf0a`，1215 为 `xf27100fc84eedcdca228`，1217 为 `xf13fc03fc63894d42995`，1218 为 `x72f50bf1ac23add24dc2`，1222 为 `xfb2ff362250cf836e144`，1225 为 `xcde854615e0b91497972`，1227 为 `xa4ad96ef97ad0e7cb4cd`，1229 为 **`xa745e64b9a7c2533d914`**；5 参入口有 3 个同描述符重载（混淆器把一堆方法改成同名）。
 > `PatchCore` 现在**只按方法描述符匹配、不看方法名**，所以换名不影响。
 >
 > 另一个 1206 的变化：`LicenseClaims` 多了一个 `RuntimeSyncProfile` 字段（运行时同步画像）。
@@ -272,7 +272,7 @@ FileLicenseRuntime 的绑定层 (LicenseValidation,Instant,boolean) -> 恒等返
 | 入口 | 调用方 | 只改 `LicenseVerifier` 会怎样 |
 |---|---|---|
 | `verify(...)` 5 参 | `LicenseVerifier.verify` | ✅ 状态接口正常 |
-| `xa4ad96ef97ad0e7cb4cd` 6 参 | `FileLicenseRuntime.require / requireNodeAllocation` | ❌ 加节点仍被拒 |
+| `xa745e64b9a7c2533d914` 6 参 | `FileLicenseRuntime.require / requireNodeAllocation` | ❌ 加节点仍被拒 |
 | 8 参 nodeLease（1218 新增） | `FileLicenseRuntime.verifyNodeAllocationReceipt` | ❌ 报 `NODE_ALLOCATION_RECEIPT_OK` 不匹配 |
 | `isProtectedBuild()`（1218 新增） | config 的 `LicenseNodeQuotaService` | ❌ 无 `nodeLease` 时直接抛「授权服务器未返回有效签名节点分配凭证」 |
 | `FileLicenseRuntime` 绑定层 | `withAgentBinding` | ❌ 读不到 agent 持钥证明 → `LICENSE_AGENT_BINDING_FAILED` |
@@ -327,14 +327,14 @@ files/license-public.jwk                # 同上
 
 ## 换版本
 
-`fix-v2/out/*.jar` 只对 `2026.12.27-155100` 有效。换 tag 有两条路：
+`fix-v2/out/*.jar` 只对 `2026.12.29-150025` 有效。换 tag 有两条路：
 
 **A. 已有部署要升级（推荐）** —— 保留数据、自动备份、可回滚：
 
 ```bash
-./upgrade.sh 2026.12.27-155100        # 六步走：体检 → 备份 → 建镜像 → 切 tag → 验收 → 收尾
-./upgrade.sh --precheck 2026.12.27-155100  # 本机自检（不联网/不动线上）：缺什么一次说清
-./upgrade.sh --check 2026.12.27-155100     # 拉镜像 + 验补丁命中，仍不动线上
+./upgrade.sh 2026.12.29-150025        # 六步走：体检 → 备份 → 建镜像 → 切 tag → 验收 → 收尾
+./upgrade.sh --precheck 2026.12.29-150025  # 本机自检（不联网/不动线上）：缺什么一次说清
+./upgrade.sh --check 2026.12.29-150025     # 拉镜像 + 验补丁命中，仍不动线上
 ./upgrade.sh --rollback                    # 回滚到上一版
 ```
 
@@ -352,9 +352,10 @@ files/license-public.jwk                # 同上
 `--rebuild` 用 `fix-v2/build.sh` 从新镜像现取 jar 打补丁。类结构变了会报 `入口方法没按预期命中` 并中止，不会产出坏包。
 
 > **1227 只换了类名**：校验器类 `xcde854615e0b91497972` → `xa4ad96ef97ad0e7cb4cd`；方法描述符、绑定层、8 参 nodeLease、`isProtectedBuild()` 与 1225/1222/1218 一致。
+> **1229 只换了类名**：校验器类 `xa4ad96ef97ad0e7cb4cd` → `xa745e64b9a7c2533d914`；方法描述符、绑定层、8 参 nodeLease、`isProtectedBuild()` 与 1227/1225/1218 一致。
 > 1218 那次不是只改常量：新增 8 参 nodeLease 入口（2 个重载）→ `StubClaims.receiptOk()`、`FileLicenseRuntime.isProtectedBuild()` → false、
 > 绑定层 `(LicenseValidation,Instant,boolean)` 恒等返回。`fix-v2/src/PatchCore.java` 已改好，别只改 `VERIF`。
-> 1227 的 fat jar 位置仍是 `/app/app.jar`（`deploy.sh` / `upgrade.sh` 无需改动）。
+> 1229 的 fat jar 位置仍是 `/app/app.jar`（`deploy.sh` / `upgrade.sh` 无需改动）。
 
 ---
 
@@ -454,19 +455,19 @@ docker exec -i yiyi-postgres psql -U yiyi -d postgres < backups/<时间戳>/pg.s
 
 ```bash
 # 推到 Docker Hub（先 docker login）
-./package-images.sh push --registry gongjuren8856 --tag 2026.12.27-155100 --alias 1227
+./package-images.sh push --registry gongjuren8856 --tag 2026.12.29-150025 --alias 1229
 
 # 离线包（内网/无外网机器）
-./package-images.sh save --tag 2026.12.27-155100          # -> dist/yiyi-images-<tag>.tar + .sha256 + .manifest.txt
-./package-images.sh load dist/yiyi-images-2026.12.27-155100.tar
+./package-images.sh save --tag 2026.12.29-150025          # -> dist/yiyi-images-<tag>.tar + .sha256 + .manifest.txt
+./package-images.sh load dist/yiyi-images-2026.12.29-150025.tar
 
 # 远端校验
-./package-images.sh verify --registry gongjuren8856 --tag 2026.12.27-155100
+./package-images.sh verify --registry gongjuren8856 --tag 2026.12.29-150025
 ```
 
 五镜像。别人（或你自己的新机器）可以直接用这些已经打好的镜像，**本机不再打补丁、不再拉 3 GB 官方镜像**：```bash
-./upgrade.sh --prebuilt gongjuren8856 2026.12.27-155100     # 升级：直接拉补丁镜像
-./deploy.sh  --prebuilt gongjuren8856 --tag 2026.12.27-155100  # 全新部署：同上
+./upgrade.sh --prebuilt gongjuren8856 2026.12.29-150025     # 升级：直接拉补丁镜像
+./deploy.sh  --prebuilt gongjuren8856 --tag 2026.12.29-150025  # 全新部署：同上
 ```
 `--prebuilt` 会顺手做完整性校验：镜像内 `/app/app.jar` 的 sha256 必须与仓库 `fix-v2/out/<svc>.jar` 一致，不一致直接中止。
 

@@ -3,7 +3,7 @@
 # install.sh —— 仿官方 install.sh 的升级脚本：拉新镜像 → 重建容器 → 等健康 → 验收
 #
 #   ./install.sh                      # 升级到最新：docker pull gongjuren8856/*:latest → up -d（推荐，和官方一样用 :latest）
-#   ./install.sh 2026.12.27-155100    # 升级到指定版本 tag（该 tag 必须已发布在 gongjuren8856）
+#   ./install.sh 2026.12.29-150025    # 升级到指定版本 tag（该 tag 必须已发布在 gongjuren8856）
 #   ./install.sh --rollback           # 切回上一次 ./install.sh 记录的旧版本（镜像级；数据不动）
 #   ./install.sh --help
 #
@@ -63,7 +63,7 @@ while [[ $# -gt 0 ]]; do
     --rollback) MODE="rollback"; shift ;;
     -h|--help) sed -n '2,15p' "$0" | sed -E 's/^# ?//'; exit 0 ;;
     -*) die "未知参数: $1（用法：./install.sh [tag] | --rollback | --help）" ;;
-    *) if [[ "$1" =~ $TAG_RE ]]; then TARGET="$1"; else die "tag 格式不对: $1（应形如 2026.12.27-155100；不带参数 = latest）"; fi; shift ;;
+    *) if [[ "$1" =~ $TAG_RE ]]; then TARGET="$1"; else die "tag 格式不对: $1（应形如 2026.12.29-150025；不带参数 = latest）"; fi; shift ;;
   esac
 done
 

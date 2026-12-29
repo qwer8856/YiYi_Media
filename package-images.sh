@@ -2,16 +2,16 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # package-images.sh —— 把补丁镜像打包 / 推到镜像仓库 / 离线导入
 #
-#   ./package-images.sh push  --registry gongjuren8856 --tag 2026.12.27-155100 --alias 1227
-#   ./package-images.sh save  --tag 2026.12.27-155100            # 离线包（dist/）
-#   ./package-images.sh load  dist/yiyi-images-2026.12.27-155100.tar
-#   ./package-images.sh verify --registry gongjuren8856 --tag 2026.12.27-155100
+#   ./package-images.sh push  --registry gongjuren8856 --tag 2026.12.29-150025 --alias 1229
+#   ./package-images.sh save  --tag 2026.12.29-150025            # 离线包（dist/）
+#   ./package-images.sh load  dist/yiyi-images-2026.12.29-150025.tar
+#   ./package-images.sh verify --registry gongjuren8856 --tag 2026.12.29-150025
 #
-# 默认从 .env 读 YIYI_IMAGE_PREFIX / YIYI_IMAGE_SUFFIX 当本地源（如 yiyi-free:2026.12.27-155100），
+# 默认从 .env 读 YIYI_IMAGE_PREFIX / YIYI_IMAGE_SUFFIX 当本地源（如 yiyi-free:2026.12.29-150025），
 # 可用 --from <前缀> / --tag <tag> 覆盖。只会处理这五个服务：
 #   config user media gateway frontend
 #
-# push 的 tag 规则：<registry>/<svc>:<完整tag>，另加一个短别名（--alias 1227）方便 compose 里写。
+# push 的 tag 规则：<registry>/<svc>:<完整tag>，另加一个短别名（--alias 1229）方便 compose 里写。
 # ─────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
 BASE="$(cd "$(dirname "$0")" && pwd)"
@@ -53,7 +53,7 @@ SERVICES="config user media gateway frontend"
 MODE="${1:-}"; shift || true
 
 FROM_PREFIX="${YIYI_IMAGE_PREFIX:-yiyi-free}"
-TAG="${YIYI_IMAGE_SUFFIX:-2026.12.27-155100}"
+TAG="${YIYI_IMAGE_SUFFIX:-2026.12.29-150025}"
 REGISTRY=""
 ALIAS=""
 OUTDIR="$BASE/dist"
