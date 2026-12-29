@@ -2,11 +2,11 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # upgrade-standalone.sh —— 单机版（三容器：YiYi-media + postgres + redis）换 tag 升级
 #
-#   ./upgrade-standalone.sh --precheck 2026.12.27-155100   # 本机条件（不联网/不动线上）
-#   ./upgrade-standalone.sh --check    2026.12.27-155100   # 拉镜像 + 验补丁命中（不动线上）
-#   ./upgrade-standalone.sh            2026.12.27-155100   # 正式升级：备份 → 建镜像 → 切 tag → 验收
+#   ./upgrade-standalone.sh --precheck 2026.12.29-150025   # 本机条件（不联网/不动线上）
+#   ./upgrade-standalone.sh --check    2026.12.29-150025   # 拉镜像 + 验补丁命中（不动线上）
+#   ./upgrade-standalone.sh            2026.12.29-150025   # 正式升级：备份 → 建镜像 → 切 tag → 验收
 #   ./upgrade-standalone.sh --rollback                     # 回滚到上一版（镜像级）
-#   ./upgrade-standalone.sh --no-backup 2026.12.27-155100  # 跳过备份（.env/pg_dumpall/license），仍重建回滚镜像；生产不建议
+#   ./upgrade-standalone.sh --no-backup 2026.12.29-150025  # 跳过备份（.env/pg_dumpall/license），仍重建回滚镜像；生产不建议
 #
 # 只做一件事：把官方聚合镜像 ghcr.io/yiyi-product/yiyi-media-standalone:<tag>
 # 里的 config/user/media/gateway 四个 jar 换成打补丁的版本，再让 compose 用新镜像重建容器。

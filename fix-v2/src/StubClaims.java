@@ -4,9 +4,9 @@ import java.time.Instant;
 import java.util.Set;
 
 /**
- * 授权判定桩（2026.12.27-155100 适配）。
+ * 授权判定桩（2026.12.29-150025 适配）。
  *
- * 1227 新增两道门（都来自官方构建新增的方法）：
+ * 1218 新增两道门（都来自官方构建新增的方法）：
  *   FileLicenseRuntime.verifyNodeAllocationReceipt(...)  -> 要求校验器 8 参入口
  *       返回 state=ACTIVE 且 code=NODE_ALLOCATION_RECEIPT_OK
  *   FileLicenseRuntime.isProtectedBuild()                -> 官方返回 true，会强制要求 nodeLease
@@ -50,7 +50,7 @@ public final class StubClaims {
         return new LicenseValidation(LicenseState.ACTIVE, claims(), code, "ok");
     }
 
-    /** 1227 节点分配凭证校验要求的 code。 */
+    /** 1218 节点分配凭证校验要求的 code。 */
     public static LicenseValidation receiptOk() {
         return new LicenseValidation(LicenseState.ACTIVE, claims(), "NODE_ALLOCATION_RECEIPT_OK", "ok");
     }
