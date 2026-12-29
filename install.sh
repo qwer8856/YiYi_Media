@@ -48,6 +48,7 @@ while [[ $# -gt 0 ]]; do
     --role)     ROLE="$2"; shift 2 ;;
     --role=*)   ROLE="${1#*=}"; shift ;;
     --rollback) exec ./deploy.sh upgrade --role "$ROLE" --rollback ;;
+    -*) die "未知参数: $1（v3 install.sh 只支持 --fast / --no-backup / --force / --rollback / --role <角色> / 显式 tag；只体检请用 ./deploy.sh verify）" ;;
     *)
       if [[ "$1" =~ $TAG_RE ]]; then TARGET="$1"; fi
       shift ;;
