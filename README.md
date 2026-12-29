@@ -95,7 +95,7 @@ sudo ./deploy.sh upgrade --role user    --tag 2026.12.27-155100
 sudo ./deploy.sh upgrade --role media   --tag 2026.12.27-155100
 sudo ./deploy.sh upgrade --role edge    --tag 2026.12.27-155100
 ```
-- 嫌逐角色手敲麻烦：每台主机 `git pull --ff-only && sudo ./install.sh` —— 读 `.env` 的 `YIYI_DEPLOY_ROLE`，自动探测 ghcr 最新正式版 tag，然后调 `deploy.sh upgrade --role <本机角色> --tag <tag>`；支持 `--force`（同 tag 强制重建）、`--rollback`、`--role X`、显式 tag；`--fast` / `--no-backup` 跳过备份（仍本地重建补丁镜像）。
+- 嫌逐角色手敲麻烦：每台主机 `git pull --ff-only && sudo ./install.sh` —— 仿官方 `install.sh`：读 `.env` 的 `YIYI_DEPLOY_ROLE`，直接 `docker pull gongjuren8856/<本角色服务>:latest` → 改 `.env` → 本角色 `docker compose up -d` → 等健康并验 ACTIVE；不备份、不在本机打补丁。支持 `./install.sh <tag>`（指定版本）、`./install.sh --rollback`、`--role X`、`--help`。要备份/本机重建用 `deploy.sh upgrade --role <角色> --tag <tag>`。官方发新版后需先同步并把新版本打成 `:latest` 推到 `gongjuren8856`。
 
 - 顺序：先 control，再 user / media / edge；升级会重建对应角色的容器。
 - 默认使用仓库内 `fix-v2/out`（`BUILT_FOR` 必须等于目标 tag）；不一致或加 `--rebuild` 时从官方镜像现取 jar 打补丁。
