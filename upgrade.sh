@@ -6,6 +6,8 @@
 #   ./upgrade.sh 2026.12.27-155100     # 升到指定 tag
 #   ./upgrade.sh --check 2026.12.27-155100   # 只体检（拉镜像 + 验类结构），不动线上
 #   ./upgrade.sh --rollback           # 回滚到上一个 tag（用 backups/ 里记录的镜像名）
+#   ./upgrade.sh --no-backup 2026.12.27-155100   # 跳过备份（.env/pg_dumpall/uploads/license）；仍建回滚镜像标签；生产不建议
+#   ./upgrade.sh --prebuilt gongjuren8856 2026.12.27-155100  # 不本机打补丁，直接拉 Hub 上的预构建补丁镜像（核对 app.jar 哈希）
 #
 # 设计原则：
 #   1. 先失败，后动手：新 tag 的类结构先验证（补丁命中数不对就退出，线上一点不动）

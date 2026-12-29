@@ -8,6 +8,8 @@
 #   ./install.sh --force                    # 已经是最新也强制重建一遍（同 tag 幂等）
 #   ./install.sh --rollback                 # 回滚到上一版
 #   ./install.sh --prebuilt gongjuren8856   # 直接用已推送的补丁镜像（透传给 upgrade.sh）
+#   ./install.sh --fast                     # = --no-backup + --prebuilt gongjuren8856：不备份、不本机重建，直接拉成品镜像（最接近官方 install.sh）
+#   ./install.sh --no-backup                # 只跳过备份（仍本地重建/校验）
 #
 # 它只是 upgrade.sh 的外壳：自动找 tag、对比当前版本、把其余参数原样转给 upgrade.sh。
 # 真正的体检 / 备份 / 建镜像 / 切 tag / 验收 / 回滚都在 upgrade.sh 里。

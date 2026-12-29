@@ -67,7 +67,7 @@ for i in 1 2 3 4 5; do docker pull "$IMG" && break; sleep 10; done
 ```bash
 cd ~/YiYi_Media
 git stash push -m "pre-upgrade" -- upgrade.sh backup.sh package-images.sh 2>/dev/null || true
-git pull                                             # 应到 bcfcb19 或更新（1227 适配）
+git pull                                             # 应到 c2c320b 或更新（含 1227 适配）
 git log --oneline -1
 ```
 
@@ -97,7 +97,7 @@ ls -l upgrade.sh backup.sh | awk '{print $1, $NF}'
 cd ~/YiYi_Media
 cat fix-v2/out/BUILT_FOR           # 期望：2026.12.27-155100
 grep -n 'VERIF   =' fix-v2/src/PatchCore.java        # 期望：xa4ad96ef97ad0e7cb4cd
-grep -c 'isProtectedBuild' fix-v2/src/PatchCore.java # 期望：> 0（1227 新版标志；1217 旧版是 0）
+grep -c 'isProtectedBuild' fix-v2/src/PatchCore.java # 期望：> 0（1218 起新版标志；1217 旧版是 0）
 grep -c BUILT_FOR upgrade.sh       # 期望：> 0
 grep -c 'M5 in d' fix-v2/build.sh  # 期望：1
 ```
@@ -119,10 +119,10 @@ cd ~/YiYi_Media
 
 ```
 == 1/6 体检   ✓ fix-v2/out 预构建版本: 2026.12.27-155100
-== 3/6 建镜像 ✓ yiyi-free/config:2026.12.27-155100（767 MB）
+== 3/6 建镜像 ✓ yiyi-crack/config:2026.12.27-155100（839 MB）
 == 4/6 切 tag  Container yiyi-config/user/media/gateway/frontend Started
 == 5/6 验收   18085/18082/18083/18086 → state=ACTIVE
-              flyway yiyi_config = 171 / yiyi_user = 323 / yiyi_media = 452
+              flyway yiyi_config = 178 / yiyi_user = 332 / yiyi_media = 464（示例值，以实际打印为准）
 ```
 
 一分钟复核 + 建节点（只改一半的补丁在这里必 403）：
@@ -147,13 +147,13 @@ curl -s -X POST http://127.0.0.1:18085/api/config/nodes -H "Authorization: Beare
 | 位置 | 现象 | 处理 |
 |---|---|---|
 | ① | `git pull`/`git merge` 被 `upgrade.sh`（或 `backup.sh`、`package-images.sh`）挡住 | `git stash push -- upgrade.sh backup.sh package-images.sh` 或 `git checkout -- <文件>` 后重试；`git diff --numstat -- <文件>` 判断是否只有权限位 |
-| ① | 合并成功但 `BUILT_FOR`/`VERIF` 还是旧版 | `fix-v2` 没跟上：`git log --oneline -1` 应为 `bcfcb19` 或更新，重跑 `git merge --ff-only origin/main` |
+| ① | 合并成功但 `BUILT_FOR`/`VERIF` 还是旧版 | `fix-v2` 没跟上：`git log --oneline -1` 应为 `c2c320b` 或更新，重跑 `git merge --ff-only origin/main` |
 | ① | `git merge --ff-only` 报 `not possible to fast-forward` | 本地多了提交 → `git log --oneline origin/main..HEAD` 看是什么，`git reset --hard origin/main`（丢弃本地提交）或先 `git stash` |
 | ① | 连不上 github | `git -c http.proxy= -c https.proxy= pull` |
 | ② | `Permission denied` | 漏了 `chmod +x upgrade.sh`；或在 docker 组 |
 | ③ | `BUILT_FOR` 不是目标 tag / grep 计数不对 | 没拉到最新提交，回到 ① |
 | ④ 1/6 | `5 参入口没命中` | 官方又重混淆了类名 → 改 `fix-v2/src/PatchCore.java` 的 `VERIF`（**线上未动**）；`build.sh` 自动探测类名，只有描述符变了才需要动手 |
-| ④ 1/6 | `patched … 5arg=3 6arg=1 bind=0` + `入口方法没按预期命中`（`StubClaims.class` 2671 B） | 本地 `fix-v2` 还是 1217 的 `PatchCore`（不认识 1227 的 `(LicenseValidation,Instant,boolean)` 绑定层）→ 先合到 `bcfcb19` 或更新再重跑；**不是官方又改结构** |
+| ④ 1/6 | `patched … 5arg=3 6arg=1 bind=0` + `入口方法没按预期命中`（`StubClaims.class` 2671 B） | 本地 `fix-v2` 还是 1217 的 `PatchCore`（不认识 1218 起的 `(LicenseValidation,Instant,boolean)` 绑定层）→ 先合到 `c2c320b` 或更新再重跑；**不是官方又改结构** |
 | ④ 1/6 | `m8=0` 或 `prot=0` | 本地 `PatchCore` 缺 1218 新增门（8 参 nodeLease / `isProtectedBuild`）→ 拉最新 `fix-v2`；`5arg=0` 或 `6arg=0` 才是官方又改结构 |
 | ④ 2/6 | `pg_dumpall 失败` | 容器名不是 `yiyi-postgres` 或 `YIYI_DB_USER` 不对（**线上未动**） |
 | ④ 4~5/6 | 有服务不是 `ACTIVE` | `./upgrade.sh --rollback` 秒回旧版，把报错贴出来 |
