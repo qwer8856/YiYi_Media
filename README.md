@@ -355,6 +355,8 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock alpine/git true   #
 
 ---
 
+> 发版 / 同步作业规范见 [docs/版本同步规范.md](docs/版本同步规范.md)（每次更新版本必须同时更新镜像、三分支、部署脚本、升级脚本和全部 md 文档，并实跑验证）。
+
 ## 免责
 
 仅供自有部署的兼容性研究与运维使用。使用前请确认你对该部署拥有合法授权。
