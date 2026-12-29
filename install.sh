@@ -6,6 +6,7 @@
 #   sudo ./install.sh 2026.12.27-155100    # 指定目标 tag
 #   sudo ./install.sh --force              # 已经是最新也强制重建一遍
 #   sudo ./install.sh --rollback           # 本机角色回滚到上一版（镜像级）
+#   sudo ./install.sh --fast | --no-backup # 跳过备份（env/license/pg.sql；仍本地重建补丁镜像）
 #   ./install.sh --role control            # 覆盖角色（默认读 .env 的 YIYI_DEPLOY_ROLE）
 #
 # 只是 deploy.sh 的外壳：读本机角色 (YIYI_DEPLOY_ROLE)、探测 tag、然后
