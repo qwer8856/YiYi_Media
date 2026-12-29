@@ -118,12 +118,13 @@ env_set() {
 }
 
 # ------------------------------------------------------------------ 参数
-MODE="upgrade"; NEW_TAG=""; PREBUILT=""
+MODE="upgrade"; NEW_TAG=""; PREBUILT=""; NOBK=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --check)     MODE="check"; shift ;;
     --precheck)  MODE="precheck"; shift ;;
     --rollback)  MODE="rollback"; shift ;;
+    --no-backup) NOBK=1; shift ;;
     --prebuilt)  PREBUILT="${2:-}"; [[ -n "$PREBUILT" ]] || die "--prebuilt 需要一个命名空间，例：--prebuilt gongjuren8856"; shift 2 ;;
     --prebuilt=*) PREBUILT="${1#*=}"; shift ;;
     -*)          die "未知参数: $1" ;;
@@ -298,6 +299,11 @@ done
 fi
 
 # ------------------------------------------------------------------ 2 备份
+if [[ "$NOBK" == "1" ]]; then
+  say "2/6 备份（--no-backup：跳过）"
+  warn "按 --no-backup 跳过了 .env / pg_dumpall / uploads / license 备份 —— 回滚只能回镜像；Flyway 单向，数据库回退需自己提前备份"
+  STAMP="nobackup-$(date +%Y%m%d-%H%M%S)"
+else
 say "2/6 备份（.env / 数据库 / 上传 / license）"
 STAMP="$(date +%Y%m%d-%H%M%S)"; BAK="$BACKUPS/$STAMP"; mkdir -p "$BAK"
 cp "$BASE/.env" "$BAK/env.bak"; ok ".env -> backups/$STAMP/env.bak"
@@ -320,6 +326,7 @@ else
 fi
 printf 'PREV_TAG=%s\n' "${CUR_TAG}" > "$STATE.cur"
 ok "备份目录: backups/$STAMP"
+fi
 
 # ------------------------------------------------------------------ 3 建镜像
 if [[ -n "$PREBUILT" ]]; then
@@ -402,10 +409,11 @@ fi
 say "6/6 完成"
 printf 'PREV_TAG=%s\nCUR_TAG=%s\nSTAMP=%s\n' "${CUR_TAG}" "$NEW_TAG" "$STAMP" > "$STATE"
 rm -rf "$TMP"
+if [[ "$NOBK" == "1" ]]; then BAKLINE="备份      （--no-backup：本次未备份）"; else BAKLINE="备份      backups/$STAMP/（pg.sql + env.bak + uploads/license tar）"; fi
 cat <<EOF
 
    已升级到 $NEW_TAG
-   备份      backups/$STAMP/（pg.sql + env.bak + uploads/license tar）
+   ${BAKLINE}
    回滚      ./upgrade.sh --rollback
    注意      Flyway 是单向迁移：回滚镜像能起来，但库结构不会倒退；
              要连数据一起回退，用 pg.sql 恢复（见 docs/升级指南.md）

@@ -42,10 +42,12 @@ detect_latest(){
   printf '%s' "$tags"
 }
 
-TARGET=""; FORCE=0; DRY=0; PASS=()
+TARGET=""; FORCE=0; DRY=0; FAST=0; NOBK=0; PASS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --force)    FORCE=1; shift ;;
+    --fast)     FAST=1; shift ;;
+    --no-backup) NOBK=1; shift ;;
     --rollback) exec ./upgrade.sh --rollback ;;
     --check|--precheck) DRY=1; PASS+=("$1"); shift ;;
     *)
@@ -70,5 +72,13 @@ say "当前 tag: ${CUR:-<未知>}   目标 tag: $TARGET"
 if [[ "$CUR" == "$TARGET" && "$FORCE" != "1" && "$DRY" != "1" ]]; then
   ok "已是最新正式版 $TARGET，无需升级（强制重建：./install.sh --force；只体检：./install.sh --check）"
   exit 0
+fi
+# --no-backup / --fast：跳过备份；--fast 还直接拉 Docker Hub 上 gongjuren8856 的预构建补丁镜像（本机不重建）
+if [[ "$NOBK" == "1" || "$FAST" == "1" ]]; then PASS+=("--no-backup"); fi
+if [[ "$FAST" == "1" ]]; then
+  has_pb=0
+  for a in "${PASS[@]}"; do if [[ "$a" == "--prebuilt" || "$a" == --prebuilt=* ]]; then has_pb=1; fi; done
+  if [[ "$has_pb" != "1" ]]; then PASS+=(--prebuilt gongjuren8856); fi
+  say "--fast：拉 gongjuren8856 预构建补丁镜像 + 跳过备份（等价官方 install.sh 的拉镜像重建）"
 fi
 exec ./upgrade.sh "${PASS[@]}" "$TARGET"
