@@ -7,6 +7,7 @@
 #   ./install.sh --check                    # 只体检（拉官方聚合镜像 + 验补丁 jar），不动线上
 #   ./install.sh --force                    # 已经是最新也强制重建一遍（同 tag 幂等）
 #   ./install.sh --rollback                 # 回滚到上一版
+#   ./install.sh --fast | --no-backup       # 跳过备份（仍从官方聚合镜像重建补丁镜像，约 30 秒）
 #
 # 只是 upgrade-standalone.sh 的外壳：自动找 tag、对比当前版本、其余参数原样转给它。
 # 全新安装（目录里没有 .env）请先跑 ./deploy.sh。

@@ -172,13 +172,15 @@ FileLicenseRuntime.class             绑定层 (LicenseValidation,Instant,boolea
 StubClaims.class                     新增（含 receiptOk(): state=ACTIVE, code=NODE_ALLOCATION_RECEIPT_OK）
 ```
 
-三个入口缺一不可：
+这些入口缺一不可（1218 起共六处门：5 参×3、6 参×1、8 参 nodeLease×2、绑定层、`isProtectedBuild()`；只改 `LicenseVerifier` 不够）：
 
 | 入口 | 调用方 | 只改 `LicenseVerifier` 会怎样 |
 |---|---|---|
 | 5 参校验 | `LicenseVerifier.verify` | ✅ 状态接口正常 |
 | 6 参校验 | `FileLicenseRuntime.require / requireNodeAllocation` | ❌ 相关接口仍被拒 |
 | `FileLicenseRuntime` 绑定层 | `withAgentBinding` | ❌ 报 `LICENSE_AGENT_BINDING_FAILED` |
+| 8 参 nodeLease（1218 新增） | `FileLicenseRuntime.verifyNodeAllocationReceipt` | ❌ 报 `NODE_ALLOCATION_RECEIPT_OK` 不匹配 |
+| `isProtectedBuild()`（1218 新增） | config 的 `LicenseNodeQuotaService` | ❌ 无 `nodeLease` 时直接抛「授权服务器未返回有效签名节点分配凭证」 |
 
 `StubClaims` 的 edition **由容器环境变量 `YIYI_DEPLOYMENT_MODE` 决定**：
 
