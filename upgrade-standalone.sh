@@ -64,12 +64,13 @@ env_set() {
   else printf '%s=%s\n' "$k" "$v" >> "$BASE/.env"; fi
 }
 
-MODE="upgrade"; NEW_TAG=""
+MODE="upgrade"; NEW_TAG=""; NOBK=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --precheck) MODE="precheck"; shift ;;
     --check)    MODE="check"; shift ;;
     --rollback) MODE="rollback"; shift ;;
+    --no-backup) NOBK=1; shift ;;
     -*)         die "未知参数: $1" ;;
     *)          NEW_TAG="$1"; shift ;;
   esac
@@ -150,6 +151,11 @@ fi
 [[ "$MODE" == "check" ]] && { say "体检通过，未改动线上"; exit 0; }
 
 # ------------------------------------------------------------------ 2 备份
+if [[ "$NOBK" == "1" ]]; then
+  say "2/4 备份（--no-backup：跳过）"
+  warn "按 --no-backup 跳过了 .env / pg_dumpall / license 备份 —— 回滚只能回镜像；Flyway 单向"
+  STAMP="nobackup-$(date +%Y%m%d-%H%M%S)"
+else
 say "2/4 备份"
 STAMP="$(date +%Y%m%d-%H%M%S)"; BAK="$BASE/backups/$STAMP"; mkdir -p "$BAK"
 cp "$BASE/.env" "$BAK/env.bak"; chmod 600 "$BAK/env.bak"; ok ".env -> backups/$STAMP/env.bak"
@@ -162,6 +168,7 @@ else
   warn "postgres 容器未运行，跳过数据库 dump"
 fi
 printf 'PREV_TAG=%s\n' "${CUR_TAG:-}" > "$STATE.cur"
+fi
 
 # ------------------------------------------------------------------ 3 建镜像
 say "3/4 构建补丁镜像 $PATCHED:$NEW_TAG"
@@ -211,10 +218,11 @@ grep -q '"state":"ACTIVE"' <<<"$r" || die "不是 ACTIVE —— 回滚：./upgra
 grep -q '"edition":"STANDALONE"' <<<"$r" || warn "edition 不是 STANDALONE（检查 .env 的 YIYI_DEPLOYMENT_MODE）"
 ok "单机版授权 ACTIVE（edition=STANDALONE）"
 printf 'PREV_TAG=%s\nCUR_TAG=%s\nSTAMP=%s\n' "${CUR_TAG:-}" "$NEW_TAG" "$STAMP" > "$STATE"
+if [[ "$NOBK" == "1" ]]; then BAKLINE="备份   （--no-backup：本次未备份）"; else BAKLINE="备份   backups/$STAMP/（pg.sql + env.bak + license.tar.gz）"; fi
 cat <<EOF
 
    已升级到 $NEW_TAG
-   备份   backups/$STAMP/（pg.sql + env.bak + license.tar.gz）
+   ${BAKLINE}
    回滚   ./upgrade-standalone.sh --rollback
    注意   Flyway 单向：回滚镜像能起，库结构不倒退；连数据回退用 pg.sql
    总耗时 $((SECONDS/60)) 分 $((SECONDS%60)) 秒

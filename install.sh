@@ -37,10 +37,11 @@ detect_latest(){
   printf '%s' "$tags"
 }
 
-TARGET=""; FORCE=0; DRY=0; PASS=()
+TARGET=""; FORCE=0; DRY=0; NOBK=0; PASS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --force)    FORCE=1; shift ;;
+    --fast|--no-backup) NOBK=1; shift ;;
     --rollback) exec ./upgrade-standalone.sh --rollback ;;
     --check|--precheck) DRY=1; PASS+=("$1"); shift ;;
     *)
@@ -66,4 +67,6 @@ if [[ "$CUR" == "$TARGET" && "$FORCE" != "1" && "$DRY" != "1" ]]; then
   ok "已是最新正式版 $TARGET，无需升级（强制重建：./install.sh --force；只体检：./install.sh --check）"
   exit 0
 fi
+# --no-backup / --fast：跳过备份（单机版脚本仍会从官方聚合镜像重建补丁镜像，约 30 秒）
+if [[ "$NOBK" == "1" ]]; then PASS+=("--no-backup"); say "--fast/--no-backup：跳过备份（仍会重建补丁镜像）"; fi
 exec ./upgrade-standalone.sh "${PASS[@]}" "$TARGET"

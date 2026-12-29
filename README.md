@@ -51,7 +51,7 @@ GHCR_MIRROR=ghcr.m.daocloud.io ./deploy.sh     # ghcr 拉不动时走加速器
 > 升级 = 用官方新 tag 镜像做基础、替换这 4 个 jar、重建容器；`data/` 原地不动。
 > 本次目标版本 **2026.12.27-155100**（上一版 2026.12.25-123113）。详见 [`docs/单机版-升级教程.md`](docs/单机版-升级教程.md)。
 
-> **懒人版一条命令**：`git pull --ff-only && sudo ./install.sh` —— 自动探测 ghcr 最新正式版 tag（排除 beta），已是最新就提示退出，否则直接调 `upgrade-standalone.sh`（体检 → 备份 → 建补丁镜像 → 切 tag → 验收）。支持 `./install.sh --check`、`--force`（同 tag 强制重建）、`--rollback`、`./install.sh 2026.12.27-155100`。
+> **懒人版一条命令**：`git pull --ff-only && sudo ./install.sh` —— 自动探测 ghcr 最新正式版 tag（排除 beta），已是最新就提示退出，否则直接调 `upgrade-standalone.sh`（体检 → 备份 → 建补丁镜像 → 切 tag → 验收）。支持 `./install.sh --check`、`--force`（同 tag 强制重建）、`--rollback`、`./install.sh 2026.12.27-155100`；`--fast` / `--no-backup` 跳过备份（仍本地重建补丁镜像，约 30 秒）。
 
 **① 拉库**
 
